@@ -25,6 +25,14 @@ function PriceDetails({ price, numberFormat }) {
   )
 }
 
+async function requestPaymentUrl(orderId, authorization) {
+  const response = await fetch(`/api/parking-orders/${encodeURIComponent(orderId)}/payment`, {
+    method: 'POST',
+    headers: authorization,
+  })
+  return response
+}
+
 export default function ParkingOrder({ zones, numberFormat }) {
   const { token, list: vehicles, onUnauthorized } = useOutletContext()
   const navigate = useNavigate()
@@ -54,10 +62,10 @@ export default function ParkingOrder({ zones, numberFormat }) {
       const response = previewOnly
         ? await fetchParkingPrice(zoneId, durationMinutes)
         : await fetch('/api/parking-orders', {
-            method: 'POST',
-            headers: { ...authorization, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ zoneId, vehicleId, durationMinutes }),
-          })
+          method: 'POST',
+          headers: { ...authorization, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ zoneId, vehicleId, durationMinutes }),
+        })
       if (!page.isConnected) return
       if (response.status === 401) {
         onUnauthorized()
@@ -73,7 +81,18 @@ export default function ParkingOrder({ zones, numberFormat }) {
         if (previewOnly) {
           setPreview(result)
         } else {
-          navigate(`/parking-nalozi/${encodeURIComponent(result.id)}`)
+          setOperation('Preusmeravanje na plaćanje...')
+          const payment = await requestPaymentUrl(result.id, authorization)
+          if (!page.isConnected) return
+          if (payment.status === 401) {
+            onUnauthorized()
+          } else if (payment.ok) {
+            const { paymentUrl } = await payment.json()
+            window.location.assign(paymentUrl)
+            return
+          } else {
+            navigate(`/parking-nalozi/${encodeURIComponent(result.id)}`)
+          }
         }
       }
     } catch {
@@ -229,6 +248,18 @@ function OrderDetails({ orderId, numberFormat }) {
 
           <div className="account-form price-feedback">
             <button type="button" onClick={checkStatus} disabled={loading}>Proveri status</button>
+            {order?.status === 'PENDING_PAYMENT' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await requestPaymentUrl(orderId, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
+                  if (res.ok) window.location.assign((await res.json()).paymentUrl)
+                  else setError('Servis za plaćanje trenutno nije dostupan. Pokušajte ponovo.')
+                }}
+              >
+                Nastavi plaćanje
+              </button>
+            )}
           </div>
         </section>
       )}
