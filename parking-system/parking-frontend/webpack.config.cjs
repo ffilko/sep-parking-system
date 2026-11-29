@@ -20,8 +20,9 @@ module.exports = {
     },
     port: 5173,
     hot: true,
+    server: 'https',
     historyApiFallback: { disableDotRule: true },
-    proxy: [{ context: ['/api'], target: 'http://localhost:8080' }],
+    proxy: [{ context: ['/api'], target: 'https://localhost:8444', secure: false, changeOrigin: true, }],
   },
 
   resolve: {

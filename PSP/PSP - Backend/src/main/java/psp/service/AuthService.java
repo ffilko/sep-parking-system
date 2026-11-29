@@ -29,17 +29,17 @@ public class AuthService {
 	private final ClientRepository clientRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
-	//private final MfaService mfaService;
+	private final MfaService mfaService;
 	private final AuditService audit;
 
 	public AuthService(UserRepository userRepository, ClientRepository clientRepository,
 	                   PasswordEncoder passwordEncoder, JwtService jwtService,
-	                   /*MfaService mfaService,*/ AuditService audit) {
+	                   MfaService mfaService, AuditService audit) {
 		this.userRepository = userRepository;
 		this.clientRepository = clientRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
-		//this.mfaService = mfaService;
+		this.mfaService = mfaService;
 		this.audit = audit;
 	}
 
@@ -62,7 +62,7 @@ public class AuthService {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, BAD_CREDENTIALS);
 		}
 
-		/*if (user.isMfaEnabled()) {
+		if (user.isMfaEnabled()) {
 			if (req.totpCode() == null || req.totpCode().isBlank()) {
 				throw new ApiException(HttpStatus.UNAUTHORIZED, "MFA_REQUIRED");
 			}
@@ -72,7 +72,7 @@ public class AuthService {
 				throw new ApiException(HttpStatus.UNAUTHORIZED, "Wrong MFA code");
 			}
 		}
-	*/
+
 		if (user.getRole() == Role.CLIENT) {
 			boolean active = clientRepository.findByUser_Id(user.getId()).map(Client::isActive).orElse(false);
 			if (!active) {

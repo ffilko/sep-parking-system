@@ -33,6 +33,8 @@ public class SecurityConfig {
 						.requestMatchers("/actuator/health").permitAll()
 						.requestMatchers("/api/admin/**").hasRole("SUPER_ADMIN")
 						.requestMatchers("/api/client/**").hasRole("CLIENT")
+						.requestMatchers("/api/payments/init").permitAll()
+						.requestMatchers("/api/public/**").permitAll()
 						.anyRequest().authenticated())
 				.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 		return http.build();

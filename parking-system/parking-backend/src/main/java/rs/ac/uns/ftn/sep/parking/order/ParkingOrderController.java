@@ -23,10 +23,13 @@ public class ParkingOrderController {
     static final String OWNER_ID_ATTRIBUTE = "parkingOrderOwnerId";
 
     private final ParkingOrderService orders;
+    private final ParkingPaymentService payments;
     private final JwtService jwtService;
 
-    public ParkingOrderController(ParkingOrderService orders, JwtService jwtService) {
+    public ParkingOrderController(ParkingOrderService orders, ParkingPaymentService payments,
+                                  JwtService jwtService) {
         this.orders = orders;
+        this.payments = payments;
         this.jwtService = jwtService;
     }
 
@@ -45,6 +48,15 @@ public class ParkingOrderController {
             @RequestAttribute(OWNER_ID_ATTRIBUTE) long ownerId,
             @Valid @RequestBody CreateParkingOrderRequest request) {
         return orders.create(ownerId, request.zoneId(), request.vehicleId(), request.durationMinutes());
+    }
+
+    @PostMapping(PATH + "/{orderId}/payment")
+    public ParkingPaymentService.PaymentRedirectResponse startPayment(
+            @PathVariable("orderId") Long orderId,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return payments.start(jwtService.requireUserId(authorization), orderId);
     }
 
     public record CreateParkingOrderRequest(
