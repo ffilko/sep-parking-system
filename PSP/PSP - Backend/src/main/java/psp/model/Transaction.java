@@ -44,6 +44,18 @@ public class Transaction {
 	@Column(nullable = false)
 	private Instant expiresAt;
 
+	@Column(length = 100)
+	private String bankMerchantId;
+
+	@Column(length = 6)
+	private String bankStan;
+
+	private Instant bankPspTimestamp;
+	private UUID bankPaymentId;
+
+	@Column(length = 2048)
+	private String bankPaymentUrl;
+
 	@Version
 	private long version;
 
@@ -141,6 +153,27 @@ public class Transaction {
 
 	public long getVersion() {
 		return version;
+	}
+
+	public String getBankMerchantId() { return bankMerchantId; }
+
+	public String getBankStan() { return bankStan; }
+
+	public Instant getBankPspTimestamp() { return bankPspTimestamp; }
+
+	public UUID getBankPaymentId() { return bankPaymentId; }
+
+	public String getBankPaymentUrl() { return bankPaymentUrl; }
+
+	public void startBankPayment(String merchantId, String stan, Instant timestamp) {
+		bankMerchantId = merchantId;
+		bankStan = stan;
+		bankPspTimestamp = timestamp;
+	}
+
+	public void attachBankPayment(UUID paymentId, String paymentUrl) {
+		bankPaymentId = paymentId;
+		bankPaymentUrl = paymentUrl;
 	}
 
 	public void setVersion(long version) {

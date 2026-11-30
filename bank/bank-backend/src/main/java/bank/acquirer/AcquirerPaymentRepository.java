@@ -1,0 +1,62 @@
+package bank.acquirer;
+
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+class AcquirerPaymentRepository {
+
+    private static final RowMapper<AcquirerPayment> PAYMENT = (row, index) -> new AcquirerPayment(
+            row.getObject("id", UUID.class), row.getObject("psp_transaction_id", UUID.class),
+            row.getString("merchant_id"), row.getString("stan"), row.getTimestamp("psp_timestamp").toInstant(),
+            row.getBigDecimal("amount"), row.getString("currency"),
+            row.getTimestamp("expires_at").toInstant(), row.getString("qr_content"));
+
+    private final JdbcClient jdbc;
+
+    AcquirerPaymentRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    Optional<AcquirerPayment> find(UUID id) {
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE id = ?")
+                .param(id).query(PAYMENT).optional();
+    }
+
+    Optional<AcquirerPayment> findByPspTransaction(UUID id) {
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE psp_transaction_id = ?")
+                .param(id).query(PAYMENT).optional();
+    }
+
+    Optional<AcquirerPayment> findByTrace(String merchantId, String stan, java.time.Instant timestamp) {
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE merchant_id = ? AND stan = ? AND psp_timestamp = ?")
+                .params(merchantId, stan, Timestamp.from(timestamp)).query(PAYMENT).optional();
+    }
+
+    int nextReferenceNumber(String terminalId, LocalDate date) {
+        return jdbc.sql("""
+                INSERT INTO qr_reference_counters (terminal_id, reference_date, last_number)
+                VALUES (?, ?, 1)
+                ON CONFLICT (terminal_id, reference_date) DO UPDATE
+                SET last_number = qr_reference_counters.last_number + 1
+                RETURNING last_number
+                """).params(terminalId, date).query(Integer.class).single();
+    }
+
+    void insertIfAbsent(AcquirerPayment payment) {
+        jdbc.sql("""
+                INSERT INTO acquirer_payments
+                    (id, psp_transaction_id, merchant_id, stan, psp_timestamp, amount, currency, expires_at, qr_content)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """).params(payment.id(), payment.pspTransactionId(), payment.merchantId(), payment.stan(),
+                Timestamp.from(payment.pspTimestamp()), payment.amount(), payment.currency(),
+                Timestamp.from(payment.expiresAt()), payment.qrContent()).update();
+    }
+}

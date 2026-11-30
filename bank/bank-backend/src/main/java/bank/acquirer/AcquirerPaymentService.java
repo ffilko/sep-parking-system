@@ -1,0 +1,92 @@
+package bank.acquirer;
+
+import bank.qr.IpsQrCodec;
+import bank.qr.IpsQrPayload;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+class AcquirerPaymentService {
+
+    private final AcquirerPaymentRepository payments;
+    private final AcquirerProperties properties;
+    private final Clock clock;
+    private final IpsQrCodec codec = new IpsQrCodec();
+
+    AcquirerPaymentService(AcquirerPaymentRepository payments, AcquirerProperties properties, Clock clock) {
+        this.payments = payments;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public AcquirerPayment create(CreatePaymentRequest request) {
+        if (!properties.merchantId().equals(request.merchantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unknown bank merchant");
+        }
+        if (!"QR".equals(request.method()) || !"RSD".equals(request.currency())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "QR currently requires an RSD amount");
+        }
+        Instant timestamp = request.pspTimestamp().truncatedTo(ChronoUnit.MICROS);
+        Instant expiresAt = request.expiresAt().truncatedTo(ChronoUnit.MICROS);
+        var existing = payments.findByPspTransaction(request.pspTransactionId());
+        if (existing.isPresent()) {
+            return matching(existing.get(), request, timestamp, expiresAt);
+        }
+        Instant now = clock.instant();
+        if (!expiresAt.isAfter(now) || !expiresAt.isAfter(timestamp)) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
+        }
+        LocalDate date = LocalDate.ofInstant(now, ZoneId.of("Europe/Belgrade"));
+        int number = payments.nextReferenceNumber(properties.terminalId(), date);
+
+        // A concurrent request may have created this payment while we waited for the daily counter.
+        existing = payments.findByPspTransaction(request.pspTransactionId());
+        if (existing.isPresent()) {
+            return matching(existing.get(), request, timestamp, expiresAt);
+        }
+        if (number > 999999) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Daily QR references exhausted");
+        }
+        String reference = String.format(Locale.ROOT, "%s%02d%03d%06d",
+                properties.terminalId(), date.getYear() % 100, date.getDayOfYear(), number);
+        String content = codec.encode(new IpsQrPayload(properties.account(), properties.recipient(),
+                request.amount(), properties.paymentCode(), properties.merchantCategory(),
+                reference, reference, "Parking"));
+        payments.insertIfAbsent(new AcquirerPayment(UUID.randomUUID(), request.pspTransactionId(),
+                request.merchantId(), request.stan(), timestamp, request.amount(), request.currency(),
+                expiresAt, content));
+        return matching(payments.findByPspTransaction(request.pspTransactionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Bank trace already exists")),
+                request, timestamp, expiresAt);
+    }
+
+    AcquirerPayment get(UUID id) {
+        return payments.find(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment request not found"));
+    }
+
+    String status(AcquirerPayment payment) {
+        return payment.expiredAt(clock.instant()) ? "EXPIRED" : "PENDING";
+    }
+
+    private AcquirerPayment matching(AcquirerPayment payment, CreatePaymentRequest request,
+                                      Instant timestamp, Instant expiresAt) {
+        if (!payment.merchantId().equals(request.merchantId()) || !payment.stan().equals(request.stan())
+                || !payment.pspTimestamp().equals(timestamp) || !payment.expiresAt().equals(expiresAt)
+                || payment.amount().compareTo(request.amount()) != 0 || !payment.currency().equals(request.currency())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment request data changed");
+        }
+        return payment;
+    }
+}
