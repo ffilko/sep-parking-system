@@ -28,8 +28,16 @@ class QrPaymentPageController {
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page(@PathVariable UUID id) {
         var payment = service.get(id);
-        if ("EXPIRED".equals(service.status(payment))) {
-            return html(HttpStatus.GONE, "<h1>Zahtjev za plaćanje je istekao</h1>");
+        switch (service.status(payment).status()) {
+            case "EXPIRED" -> {
+                return html(HttpStatus.GONE, "<h1>Zahtjev za plaćanje je istekao</h1>");
+            }
+            case "SUCCESS" -> {
+                return html(HttpStatus.OK, "<h1>Plaćanje je potvrđeno</h1>");
+            }
+            case "FAILED" -> {
+                return html(HttpStatus.OK, "<h1>Plaćanje je odbijeno</h1>");
+            }
         }
         var payload = codec.decode(payment.qrContent());
         String image = Base64.getEncoder().encodeToString(generator.png(payload));

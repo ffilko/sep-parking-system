@@ -34,9 +34,21 @@ class AcquirerPaymentRepository {
                 .param(id).query(PAYMENT).optional();
     }
 
-    Optional<AcquirerPayment> findByTrace(String merchantId, String stan, java.time.Instant timestamp) {
-        return jdbc.sql("SELECT * FROM acquirer_payments WHERE merchant_id = ? AND stan = ? AND psp_timestamp = ?")
-                .params(merchantId, stan, Timestamp.from(timestamp)).query(PAYMENT).optional();
+    Optional<AcquirerPayment> findByQrContent(String content) {
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE qr_content = ?")
+                .param(content).query(PAYMENT).optional();
+    }
+
+    Optional<AcquirerPayment> lock(UUID id) {
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE id = ? FOR UPDATE")
+                .param(id).query(PAYMENT).optional();
+    }
+
+    Optional<QrPaymentResult> findResult(UUID id) {
+        return jdbc.sql("SELECT * FROM qr_payment_results WHERE payment_id = ?")
+                .param(id).query((row, index) -> new QrPaymentResult(row.getObject("account_id", UUID.class),
+                        row.getObject("global_transaction_id", UUID.class), row.getString("result"),
+                        row.getTimestamp("decided_at").toInstant())).optional();
     }
 
     int nextReferenceNumber(String terminalId, LocalDate date) {

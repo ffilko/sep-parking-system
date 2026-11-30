@@ -76,9 +76,19 @@ class AcquirerPaymentService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment request not found"));
     }
 
-    String status(AcquirerPayment payment) {
-        return payment.expiredAt(clock.instant()) ? "EXPIRED" : "PENDING";
+    @Transactional
+    public StatusSnapshot status(AcquirerPayment payment) {
+        boolean expired = payment.expiredAt(clock.instant());
+        if (expired) {
+            // A confirmation started before expiry may still be committing.
+            payments.lock(payment.id());
+        }
+        return payments.findResult(payment.id())
+                .map(result -> new StatusSnapshot(result.status(), result))
+                .orElseGet(() -> new StatusSnapshot(expired ? "EXPIRED" : "PENDING", null));
     }
+
+    record StatusSnapshot(String status, QrPaymentResult result) {}
 
     private AcquirerPayment matching(AcquirerPayment payment, CreatePaymentRequest request,
                                       Instant timestamp, Instant expiresAt) {
