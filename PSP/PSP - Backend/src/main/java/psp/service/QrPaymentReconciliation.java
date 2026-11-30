@@ -79,7 +79,10 @@ public class QrPaymentReconciliation {
         if (response == null || !id.equals(response.pspTransactionId())
                 || !payment.getBankPaymentId().equals(response.paymentId())
                 || !payment.getBankStan().equals(response.stan()) || response.amountRsd() == null
-                || response.amountRsd().compareTo(payment.getAmount()) != 0
+                || payment.getBankAmountRsd() == null
+                || response.amountRsd().compareTo(payment.getBankAmountRsd()) != 0
+                || response.originalAmount() == null || response.originalAmount().compareTo(payment.getAmount()) != 0
+                || !payment.getCurrency().equals(response.originalCurrency())
                 || !payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS).equals(response.expiresAt())
                 || response.status() == null) {
             throw new IllegalStateException("Bank status did not match QR request");

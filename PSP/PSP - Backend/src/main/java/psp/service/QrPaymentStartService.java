@@ -72,9 +72,9 @@ public class QrPaymentStartService {
                 .map(ClientPaymentMethod::getPaymentMethod)
                 .filter(candidate -> candidate.isActive() && "QR".equals(candidate.getCode()))
                 .findFirst().orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "QR is not enabled for this merchant"));
-        if (!"RSD".equals(payment.getCurrency()) || payment.getAmount().stripTrailingZeros().scale() > 2
+        if (payment.getAmount().stripTrailingZeros().scale() > 2
                 || payment.getAmount().precision() - payment.getAmount().scale() > 12) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Bank currently requires a valid RSD amount");
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Amount is outside the bank payment range");
         }
         String stan = String.format(Locale.ROOT, "%06d", ThreadLocalRandom.current().nextInt(1_000_000));
         payment.startBankPayment(merchant, stan, Instant.now().truncatedTo(ChronoUnit.MICROS));
@@ -95,7 +95,7 @@ public class QrPaymentStartService {
                 (payment.getBankPaymentId() != null && !payment.getBankPaymentId().equals(response.paymentId()))) {
             throw new ApiException(HttpStatus.CONFLICT, "Bank response conflicts with the payment state");
         }
-        payment.attachBankPayment(response.paymentId(), response.paymentUrl().toString());
+        payment.attachBankPayment(response.paymentId(), response.paymentUrl().toString(), response.amountRsd());
         return new CheckoutRedirect(response.paymentUrl(), response.expiresAt());
     }
 

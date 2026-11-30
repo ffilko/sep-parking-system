@@ -61,10 +61,12 @@ class AcquirerPaymentController {
         var result = snapshot.result();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new PaymentResponse(payment.id(), url, payment.expiresAt(), snapshot.status(),
-                        payment.amount(), payment.pspTransactionId(), payment.stan(),
+                        payment.quote().amountRsd(), payment.amount(), payment.currency(),
+                        payment.pspTransactionId(), payment.stan(),
                         result == null ? null : result.globalTransactionId(), result == null ? null : result.decidedAt()));
     }
 
     record PaymentResponse(UUID paymentId, URI paymentUrl, Instant expiresAt, String status, BigDecimal amountRsd,
+                           BigDecimal originalAmount, String originalCurrency,
                            UUID pspTransactionId, String stan, UUID globalTransactionId, Instant acquirerTimestamp) {}
 }

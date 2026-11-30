@@ -5,7 +5,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 record AcquirerPayment(UUID id, UUID pspTransactionId, String merchantId, String stan, Instant pspTimestamp,
-                       BigDecimal amount, String currency, Instant expiresAt, String qrContent) {
+                       BigDecimal amount, String currency, Instant expiresAt, String qrContent,
+                       ExchangeRates.Quote quote) {
 
     boolean expiredAt(Instant now) {
         return !now.isBefore(expiresAt);

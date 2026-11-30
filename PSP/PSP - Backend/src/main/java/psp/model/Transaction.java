@@ -52,6 +52,8 @@ public class Transaction {
 
 	private Instant bankPspTimestamp;
 	private UUID bankPaymentId;
+	@Column(precision = 14, scale = 2)
+	private BigDecimal bankAmountRsd;
 	private UUID bankGlobalTransactionId;
 	private Instant bankResultAt;
 	private Instant bankPollAfter;
@@ -167,6 +169,9 @@ public class Transaction {
 	public Instant getBankPspTimestamp() { return bankPspTimestamp; }
 
 	public UUID getBankPaymentId() { return bankPaymentId; }
+	public BigDecimal getBankAmountRsd() {
+		return bankAmountRsd == null && "RSD".equals(currency) ? amount : bankAmountRsd;
+	}
 
 	public String getBankPaymentUrl() { return bankPaymentUrl; }
 	public Instant getBankPollAfter() { return bankPollAfter; }
@@ -192,9 +197,10 @@ public class Transaction {
 		bankPspTimestamp = timestamp;
 	}
 
-	public void attachBankPayment(UUID paymentId, String paymentUrl) {
+	public void attachBankPayment(UUID paymentId, String paymentUrl, BigDecimal amountRsd) {
 		bankPaymentId = paymentId;
 		bankPaymentUrl = paymentUrl;
+		bankAmountRsd = amountRsd;
 	}
 
 	public void setVersion(long version) {

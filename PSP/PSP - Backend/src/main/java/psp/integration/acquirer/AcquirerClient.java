@@ -85,7 +85,12 @@ public class AcquirerClient {
                     || !"https".equalsIgnoreCase(response.paymentUrl().getScheme())
                     || response.paymentUrl().getHost() == null || response.paymentUrl().getUserInfo() != null
                     || !request.expiresAt().equals(response.expiresAt())
-                    || response.amountRsd() == null || response.amountRsd().compareTo(request.amount()) != 0) {
+                    || !request.pspTransactionId().equals(response.pspTransactionId())
+                    || !request.stan().equals(response.stan())
+                    || response.originalAmount() == null || response.originalAmount().compareTo(request.amount()) != 0
+                    || !request.currency().equals(response.originalCurrency())
+                    || response.amountRsd() == null || response.amountRsd().signum() <= 0
+                    || ("RSD".equals(request.currency()) && response.amountRsd().compareTo(request.amount()) != 0)) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Invalid bank payment response");
             }
             if ("EXPIRED".equals(response.status())) {
@@ -101,6 +106,9 @@ public class AcquirerClient {
             }
             if (exception.getStatusCode().value() == 422) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Bank cannot process this currency or method");
+            }
+            if (exception.getStatusCode().value() == 503) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Bank or exchange rate is temporarily unavailable");
             }
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Bank rejected the payment request");
         } catch (RestClientException exception) {
@@ -121,6 +129,7 @@ public class AcquirerClient {
                                  BigDecimal amount, String currency, Instant expiresAt, String method) {}
 
     public record PaymentResponse(UUID paymentId, URI paymentUrl, Instant expiresAt, String status,
-                                  BigDecimal amountRsd, UUID pspTransactionId, String stan,
+                                  BigDecimal amountRsd, BigDecimal originalAmount, String originalCurrency,
+                                  UUID pspTransactionId, String stan,
                                   UUID globalTransactionId, Instant acquirerTimestamp) {}
 }

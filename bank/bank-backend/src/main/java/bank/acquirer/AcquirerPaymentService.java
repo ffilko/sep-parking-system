@@ -21,12 +21,15 @@ class AcquirerPaymentService {
     private final AcquirerPaymentRepository payments;
     private final AcquirerProperties properties;
     private final Clock clock;
+    private final ExchangeRates exchangeRates;
     private final IpsQrCodec codec = new IpsQrCodec();
 
-    AcquirerPaymentService(AcquirerPaymentRepository payments, AcquirerProperties properties, Clock clock) {
+    AcquirerPaymentService(AcquirerPaymentRepository payments, AcquirerProperties properties, Clock clock,
+                           ExchangeRates exchangeRates) {
         this.payments = payments;
         this.properties = properties;
         this.clock = clock;
+        this.exchangeRates = exchangeRates;
     }
 
     @Transactional
@@ -34,8 +37,8 @@ class AcquirerPaymentService {
         if (!properties.merchantId().equals(request.merchantId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unknown bank merchant");
         }
-        if (!"QR".equals(request.method()) || !"RSD".equals(request.currency())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "QR currently requires an RSD amount");
+        if (!"QR".equals(request.method())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Unsupported payment method");
         }
         Instant timestamp = request.pspTimestamp().truncatedTo(ChronoUnit.MICROS);
         Instant expiresAt = request.expiresAt().truncatedTo(ChronoUnit.MICROS);
@@ -47,6 +50,7 @@ class AcquirerPaymentService {
         if (!expiresAt.isAfter(now) || !expiresAt.isAfter(timestamp)) {
             throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
         }
+        var quote = exchangeRates.quote(request.amount(), request.currency());
         LocalDate date = LocalDate.ofInstant(now, ZoneId.of("Europe/Belgrade"));
         int number = payments.nextReferenceNumber(properties.terminalId(), date);
 
@@ -58,14 +62,17 @@ class AcquirerPaymentService {
         if (number > 999999) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Daily QR references exhausted");
         }
+        if (!expiresAt.isAfter(clock.instant())) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
+        }
         String reference = String.format(Locale.ROOT, "%s%02d%03d%06d",
                 properties.terminalId(), date.getYear() % 100, date.getDayOfYear(), number);
         String content = codec.encode(new IpsQrPayload(properties.account(), properties.recipient(),
-                request.amount(), properties.paymentCode(), properties.merchantCategory(),
+                quote.amountRsd(), properties.paymentCode(), properties.merchantCategory(),
                 reference, reference, "Parking"));
         payments.insertIfAbsent(new AcquirerPayment(UUID.randomUUID(), request.pspTransactionId(),
                 request.merchantId(), request.stan(), timestamp, request.amount(), request.currency(),
-                expiresAt, content));
+                expiresAt, content, quote));
         return matching(payments.findByPspTransaction(request.pspTransactionId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Bank trace already exists")),
                 request, timestamp, expiresAt);
