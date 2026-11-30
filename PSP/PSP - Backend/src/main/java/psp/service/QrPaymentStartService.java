@@ -1,9 +1,12 @@
 package psp.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriComponentsBuilder;
 import psp.common.ApiException;
 import psp.integration.acquirer.AcquirerClient;
 import psp.integration.acquirer.AcquirerClient.PaymentRequest;
@@ -28,13 +31,35 @@ public class QrPaymentStartService {
     private final ClientPaymentMethodRepository methods;
     private final AcquirerClient bank;
     private final TransactionTemplate transaction;
+    private final URI parkingOrderBase;
 
     public QrPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
-                                 AcquirerClient bank, PlatformTransactionManager manager) {
+                                 AcquirerClient bank, PlatformTransactionManager manager,
+                                 @Value("${psp.parking.return-base-url}") URI parkingOrderBase) {
         this.transactions = transactions;
         this.methods = methods;
         this.bank = bank;
         this.transaction = new TransactionTemplate(manager);
+        if (!"https".equalsIgnoreCase(parkingOrderBase.getScheme()) || parkingOrderBase.getHost() == null
+                || parkingOrderBase.getUserInfo() != null || parkingOrderBase.getRawQuery() != null
+                || parkingOrderBase.getRawFragment() != null) {
+            throw new IllegalArgumentException("Configure an HTTPS parking order base URL");
+        }
+        this.parkingOrderBase = parkingOrderBase;
+    }
+
+    @Transactional(readOnly = true)
+    public URI parkingReturn(UUID id) {
+        var payment = transactions.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Transaction does not exist"));
+        if (payment.getBankPaymentId() == null || payment.getPaymentMethod() == null
+                || !"QR".equals(payment.getPaymentMethod().getCode())
+                || !payment.getMerchantOrderId().matches("[1-9][0-9]{0,18}")) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Parking return is unavailable");
+        }
+        bank.merchantIdFor(payment.getClient().getMerchantId());
+        return UriComponentsBuilder.fromUri(parkingOrderBase)
+                .pathSegment(payment.getMerchantOrderId()).queryParam("fromPayment", "qr").build().toUri();
     }
 
     public CheckoutRedirect start(UUID id, String method) {

@@ -1,6 +1,9 @@
 package psp.controller;
 
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import psp.dto.PaymentInitRequest;
 import psp.dto.PaymentInitResponse;
@@ -41,4 +44,10 @@ public class PaymentController {
 	}
 
 	public record MethodRequest(@NotBlank String method) {}
+
+	@GetMapping("/api/public/payments/{id}/parking-return")
+	public ResponseEntity<Void> parkingReturn(@PathVariable UUID id) {
+		return ResponseEntity.status(HttpStatus.SEE_OTHER).cacheControl(CacheControl.noStore())
+				.location(qr.parkingReturn(id)).build();
+	}
 }
