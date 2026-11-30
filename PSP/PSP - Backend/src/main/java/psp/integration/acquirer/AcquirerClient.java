@@ -108,9 +108,19 @@ public class AcquirerClient {
         }
     }
 
+    public boolean configured() {
+        return client != null;
+    }
+
+    public PaymentResponse status(UUID paymentId) {
+        return client.get().uri("/api/acquirer/payments/{id}", paymentId)
+                .header("X-Acquirer-Api-Key", apiKey).retrieve().body(PaymentResponse.class);
+    }
+
     public record PaymentRequest(UUID pspTransactionId, String merchantId, String stan, Instant pspTimestamp,
                                  BigDecimal amount, String currency, Instant expiresAt, String method) {}
 
     public record PaymentResponse(UUID paymentId, URI paymentUrl, Instant expiresAt, String status,
-                                  BigDecimal amountRsd) {}
+                                  BigDecimal amountRsd, UUID pspTransactionId, String stan,
+                                  UUID globalTransactionId, Instant acquirerTimestamp) {}
 }

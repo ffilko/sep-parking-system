@@ -52,6 +52,11 @@ public class Transaction {
 
 	private Instant bankPspTimestamp;
 	private UUID bankPaymentId;
+	private UUID bankGlobalTransactionId;
+	private Instant bankResultAt;
+	private Instant bankPollAfter;
+	private Instant callbackAfter;
+	private Instant callbackDeliveredAt;
 
 	@Column(length = 2048)
 	private String bankPaymentUrl;
@@ -164,6 +169,22 @@ public class Transaction {
 	public UUID getBankPaymentId() { return bankPaymentId; }
 
 	public String getBankPaymentUrl() { return bankPaymentUrl; }
+	public Instant getBankPollAfter() { return bankPollAfter; }
+	public Instant getCallbackAfter() { return callbackAfter; }
+	public Instant getCallbackDeliveredAt() { return callbackDeliveredAt; }
+
+	public void scheduleBankPoll(Instant next) { bankPollAfter = next; }
+
+	public void recordBankResult(TransactionStatus result, UUID bankResultId, Instant bankDecision, Instant now) {
+		status = result;
+		bankGlobalTransactionId = bankResultId;
+		bankResultAt = bankDecision;
+		callbackAfter = now;
+	}
+
+	public void scheduleCallback(Instant next) { callbackAfter = next; }
+
+	public void completeCallback(Instant deliveredAt) { callbackDeliveredAt = deliveredAt; }
 
 	public void startBankPayment(String merchantId, String stan, Instant timestamp) {
 		bankMerchantId = merchantId;
