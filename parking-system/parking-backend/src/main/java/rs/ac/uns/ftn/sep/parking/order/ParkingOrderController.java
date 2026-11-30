@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import rs.ac.uns.ftn.sep.parking.auth.JwtService;
+import java.util.UUID;
 
 @RestController
 public class ParkingOrderController {
@@ -48,6 +49,15 @@ public class ParkingOrderController {
             @RequestAttribute(OWNER_ID_ATTRIBUTE) long ownerId,
             @Valid @RequestBody CreateParkingOrderRequest request) {
         return orders.create(ownerId, request.zoneId(), request.vehicleId(), request.durationMinutes());
+    }
+
+    @GetMapping(PATH + "/reference/{reference}")
+    public ParkingOrderStatusResponse getStatusByReference(
+            @PathVariable("reference") UUID reference,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return orders.getStatusByReference(jwtService.requireUserId(authorization), reference);
     }
 
     @PostMapping(PATH + "/{orderId}/payment")

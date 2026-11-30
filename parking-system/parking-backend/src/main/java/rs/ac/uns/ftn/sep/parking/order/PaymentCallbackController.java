@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 @RestController
 public class PaymentCallbackController {
@@ -35,11 +36,12 @@ public class PaymentCallbackController {
     }
 
     public record PaymentCallbackRequest(
-            @NotNull @Positive Long orderId,
+            @Positive Long orderId,
             @NotBlank @Size(max = 255) String pspTransactionId,
             @NotNull PaymentStatus status,
             @NotNull @PositiveOrZero BigDecimal paidAmount,
-            @NotBlank @Size(min = 3, max = 3) String currency
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            UUID merchantOrderReference
     ) {
     }
 

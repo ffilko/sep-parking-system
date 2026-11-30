@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router'
 import { fetchParkingPrice } from './parkingPrice.js'
 
 const statusLabels = {
@@ -167,10 +167,12 @@ export default function ParkingOrder({ zones, numberFormat }) {
 
 export function ParkingOrderDetails({ numberFormat }) {
   const { orderId } = useParams()
-  return <OrderDetails key={orderId} orderId={orderId} numberFormat={numberFormat} />
+  const [searchParams] = useSearchParams()
+  return <OrderDetails key={orderId} orderId={orderId} numberFormat={numberFormat}
+    returnedFromQr={searchParams.get('fromPayment') === 'qr'} />
 }
 
-function OrderDetails({ orderId, numberFormat }) {
+function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
   const { token, onUnauthorized } = useOutletContext()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -179,10 +181,19 @@ function OrderDetails({ orderId, numberFormat }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    const refreshUntil = Date.now() + 60_000
+    let refreshTimer
+
+    function refresh() {
+      if (returnedFromQr && !controller.signal.aborted && Date.now() < refreshUntil) {
+        refreshTimer = setTimeout(loadOrder, 3000)
+      }
+    }
 
     async function loadOrder() {
       try {
-        const response = await fetch(`/api/parking-orders/${encodeURIComponent(orderId)}`, {
+        const lookup = /^\d+$/.test(orderId) ? encodeURIComponent(orderId) : `reference/${encodeURIComponent(orderId)}`
+        const response = await fetch(`/api/parking-orders/${lookup}`, {
           headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
           signal: controller.signal,
         })
@@ -196,11 +207,16 @@ function OrderDetails({ orderId, numberFormat }) {
           throw new Error('Zahtev nije uspeo')
         } else {
           const result = await response.json()
-          if (!controller.signal.aborted) setOrder(result)
+          if (!controller.signal.aborted) {
+            setOrder(result)
+            setError('')
+            if (result.status === 'PENDING_PAYMENT') refresh()
+          }
         }
       } catch {
         if (!controller.signal.aborted) {
           setError('Status naloga trenutno nije moguće proveriti. Pokušajte ponovo.')
+          refresh()
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false)
@@ -208,8 +224,11 @@ function OrderDetails({ orderId, numberFormat }) {
     }
 
     loadOrder()
-    return () => controller.abort()
-  }, [orderId, token, onUnauthorized, revision])
+    return () => {
+      controller.abort()
+      clearTimeout(refreshTimer)
+    }
+  }, [orderId, token, onUnauthorized, revision, returnedFromQr])
 
   function checkStatus() {
     setLoading(true)
@@ -219,7 +238,7 @@ function OrderDetails({ orderId, numberFormat }) {
 
   return (
     <main className="parking-page">
-      <header className="page-heading"><h1>Parking nalog #{orderId}</h1></header>
+      <header className="page-heading"><h1>{order ? `Parking nalog #${order.id}` : 'Parking nalog'}</h1></header>
       {loading && <p className="notice" role="status">Provera statusa naloga…</p>}
       {error && <p className="notice notice-error" role="alert">{error}</p>}
       {(order || !loading) && (
@@ -252,7 +271,7 @@ function OrderDetails({ orderId, numberFormat }) {
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await requestPaymentUrl(orderId, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
+                  const res = await requestPaymentUrl(order.id, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
                   if (res.ok) window.location.assign((await res.json()).paymentUrl)
                   else setError('Servis za plaćanje trenutno nije dostupan. Pokušajte ponovo.')
                 }}

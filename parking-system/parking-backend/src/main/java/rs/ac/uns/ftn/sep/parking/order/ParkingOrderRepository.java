@@ -10,11 +10,12 @@ import rs.ac.uns.ftn.sep.parking.vehicle.Vehicle;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long> {
 
     @Query("""
-            select o.id as id, o.status as status, z.id as zoneId, z.name as zoneName,
+            select o.id as id, o.paymentReference as paymentReference, o.status as status, z.id as zoneId, z.name as zoneName,
                    v.id as vehicleId, v.registrationPlate as registrationPlate,
                    o.durationMinutes as durationMinutes, o.effectiveDurationMinutes as effectiveDurationMinutes,
                    o.billableHours as billableHours, o.totalPrice as totalPrice,
@@ -30,6 +31,7 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
 
     interface OrderStatus {
         Long getId();
+        UUID getPaymentReference();
         ParkingOrder.Status getStatus();
         Long getZoneId();
         String getZoneName();
@@ -49,6 +51,12 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from ParkingOrder o where o.id = :orderId")
     Optional<ParkingOrder> findForPaymentUpdate(@Param("orderId") Long orderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<ParkingOrder> findByPaymentReference(UUID paymentReference);
+
+    @Query("select o.id from ParkingOrder o where o.paymentReference = :reference and o.owner.id = :ownerId")
+    Optional<Long> findOwnedIdByReference(@Param("reference") UUID reference, @Param("ownerId") long ownerId);
 
     @Query("select v from Vehicle v where v.id = :vehicleId and v.owner.id = :ownerId")
     Optional<Vehicle> findOwnedVehicle(@Param("vehicleId") Long vehicleId, @Param("ownerId") Long ownerId);

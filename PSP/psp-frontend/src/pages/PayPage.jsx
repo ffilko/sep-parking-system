@@ -9,6 +9,8 @@ export default function PayPage() {
     const [error, setError] = useState('')
     const [selected, setSelected] = useState('')
     const [confirmed, setConfirmed] = useState(false)
+    const [starting, setStarting] = useState(false)
+    const [startError, setStartError] = useState('')
 
     useEffect(() => {
         let cancelled = false
@@ -27,6 +29,26 @@ export default function PayPage() {
 
     const chosen = data.methods.find((m) => m.code === selected)
 
+    async function startPayment() {
+        if (selected !== 'QR') {
+            setConfirmed(true)
+            return
+        }
+        setStarting(true)
+        setStartError('')
+        try {
+            const result = await api(`/public/payments/${transactionId}/method`, {
+                method: 'POST',
+                body: { method: selected },
+                auth: false,
+            })
+            window.location.assign(result.paymentUrl)
+        } catch (err) {
+            setStartError(err.message)
+            setStarting(false)
+        }
+    }
+
     return (
         <div className="card pay-card">
             <h1>Select a Payment Method</h1>
@@ -39,14 +61,17 @@ export default function PayPage() {
                 {data.methods.map((m) => (
                     <label key={m.code} className={selected === m.code ? 'method selected' : 'method'}>
                         <input type="radio" name="method" value={m.code}
-                            checked={selected === m.code}
-                            onChange={() => { setSelected(m.code); setConfirmed(false) }} />
+                            checked={selected === m.code} disabled={starting}
+                            onChange={() => { setSelected(m.code); setConfirmed(false); setStartError('') }} />
                         {m.name}
                     </label>
                 ))}
             </div>
 
-            <button disabled={!selected} onClick={() => setConfirmed(true)}>Continue</button>
+            <button disabled={!selected || starting} onClick={startPayment}>
+                {starting ? 'Opening bank…' : 'Continue'}
+            </button>
+            {startError && <p className="error" role="alert">{startError}</p>}
 
             {confirmed && chosen && (
                 <p className="hint">

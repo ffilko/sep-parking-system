@@ -11,6 +11,7 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceResponse;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceService;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZoneRepository;
+import java.util.UUID;
 
 @Service
 public class ParkingOrderService {
@@ -30,8 +31,22 @@ public class ParkingOrderService {
 
     @Transactional(readOnly = true)
     public ParkingOrderStatusResponse getStatus(long ownerId, Long orderId) {
-        var order = orders.findStatusByIdAndOwner(orderId, ownerId)
+        return statusResponse(requireOwnedStatus(ownerId, orderId));
+    }
+
+    @Transactional(readOnly = true)
+    public ParkingOrderStatusResponse getStatusByReference(long ownerId, UUID reference) {
+        Long id = orders.findOwnedIdByReference(reference, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Parking order not found"));
+        return statusResponse(requireOwnedStatus(ownerId, id));
+    }
+
+    ParkingOrderRepository.OrderStatus requireOwnedStatus(long ownerId, Long orderId) {
+        return orders.findStatusByIdAndOwner(orderId, ownerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Parking order not found"));
+    }
+
+    private ParkingOrderStatusResponse statusResponse(ParkingOrderRepository.OrderStatus order) {
         var session = order.getStatus() == ParkingOrder.Status.PAID
                 ? new ParkingOrderStatusResponse.Session(order.getSessionId(), order.getStartsAt(), order.getExpiresAt())
                 : null;

@@ -44,6 +44,25 @@ public class Transaction {
 	@Column(nullable = false)
 	private Instant expiresAt;
 
+	@Column(length = 100)
+	private String bankMerchantId;
+
+	@Column(length = 6)
+	private String bankStan;
+
+	private Instant bankPspTimestamp;
+	private UUID bankPaymentId;
+	@Column(precision = 14, scale = 2)
+	private BigDecimal bankAmountRsd;
+	private UUID bankGlobalTransactionId;
+	private Instant bankResultAt;
+	private Instant bankPollAfter;
+	private Instant callbackAfter;
+	private Instant callbackDeliveredAt;
+
+	@Column(length = 2048)
+	private String bankPaymentUrl;
+
 	@Version
 	private long version;
 
@@ -141,6 +160,47 @@ public class Transaction {
 
 	public long getVersion() {
 		return version;
+	}
+
+	public String getBankMerchantId() { return bankMerchantId; }
+
+	public String getBankStan() { return bankStan; }
+
+	public Instant getBankPspTimestamp() { return bankPspTimestamp; }
+
+	public UUID getBankPaymentId() { return bankPaymentId; }
+	public BigDecimal getBankAmountRsd() {
+		return bankAmountRsd == null && "RSD".equals(currency) ? amount : bankAmountRsd;
+	}
+
+	public String getBankPaymentUrl() { return bankPaymentUrl; }
+	public Instant getBankPollAfter() { return bankPollAfter; }
+	public Instant getCallbackAfter() { return callbackAfter; }
+	public Instant getCallbackDeliveredAt() { return callbackDeliveredAt; }
+
+	public void scheduleBankPoll(Instant next) { bankPollAfter = next; }
+
+	public void recordBankResult(TransactionStatus result, UUID bankResultId, Instant bankDecision, Instant now) {
+		status = result;
+		bankGlobalTransactionId = bankResultId;
+		bankResultAt = bankDecision;
+		callbackAfter = now;
+	}
+
+	public void scheduleCallback(Instant next) { callbackAfter = next; }
+
+	public void completeCallback(Instant deliveredAt) { callbackDeliveredAt = deliveredAt; }
+
+	public void startBankPayment(String merchantId, String stan, Instant timestamp) {
+		bankMerchantId = merchantId;
+		bankStan = stan;
+		bankPspTimestamp = timestamp;
+	}
+
+	public void attachBankPayment(UUID paymentId, String paymentUrl, BigDecimal amountRsd) {
+		bankPaymentId = paymentId;
+		bankPaymentUrl = paymentUrl;
+		bankAmountRsd = amountRsd;
 	}
 
 	public void setVersion(long version) {

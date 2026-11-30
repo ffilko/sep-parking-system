@@ -20,13 +20,15 @@ public class ParkingPaymentService {
 	}
 
 	public PaymentRedirectResponse start(long ownerId, Long orderId) {
-		var order = orders.getStatus(ownerId, orderId);
+		var order = orders.requireOwnedStatus(ownerId, orderId);
 
-		if (order.status() != ParkingOrder.Status.PENDING_PAYMENT) {
+		if (order.getStatus() != ParkingOrder.Status.PENDING_PAYMENT) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "The order is no longer awaiting payment");
 		}
 
-		var init = psp.initTransaction(String.valueOf(order.id()), order.totalPrice(), order.currency());
+		String reference = order.getPaymentReference() == null
+				? order.getId().toString() : order.getPaymentReference().toString();
+		var init = psp.initTransaction(reference, order.getTotalPrice(), order.getCurrency());
 		return new PaymentRedirectResponse(init.paymentUrl());
 	}
 }
