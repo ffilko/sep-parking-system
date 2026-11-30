@@ -52,9 +52,11 @@ public class QrPaymentStartService {
     public URI parkingReturn(UUID id) {
         var payment = transactions.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Transaction does not exist"));
+        String reference = payment.getMerchantOrderId();
+        boolean legacy = reference.matches("[1-9][0-9]{0,18}");
         if (payment.getBankPaymentId() == null || payment.getPaymentMethod() == null
                 || !"QR".equals(payment.getPaymentMethod().getCode())
-                || !payment.getMerchantOrderId().matches("[1-9][0-9]{0,18}")) {
+                || (!legacy && !reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Parking return is unavailable");
         }
         bank.merchantIdFor(payment.getClient().getMerchantId());
@@ -108,7 +110,7 @@ public class QrPaymentStartService {
         return new Checkout(bankRequest(payment), null);
     }
 
-    private PaymentRequest bankRequest(Transaction payment) {
+    static PaymentRequest bankRequest(Transaction payment) {
         return new PaymentRequest(payment.getId(), payment.getBankMerchantId(), payment.getBankStan(),
                 payment.getBankPspTimestamp(), payment.getAmount().stripTrailingZeros(), payment.getCurrency(),
                 payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS), "QR");

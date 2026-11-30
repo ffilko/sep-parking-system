@@ -18,6 +18,7 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "parking_orders")
@@ -32,6 +33,9 @@ public class ParkingOrder {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "payment_reference", unique = true, updatable = false)
+    private UUID paymentReference;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false, updatable = false)
@@ -77,6 +81,7 @@ public class ParkingOrder {
     }
 
     ParkingOrder(ParkingUser owner, ParkingZone zone, Vehicle vehicle, ParkingPriceResponse price) {
+        this.paymentReference = UUID.randomUUID();
         this.owner = owner;
         this.zone = zone;
         this.vehicle = vehicle;

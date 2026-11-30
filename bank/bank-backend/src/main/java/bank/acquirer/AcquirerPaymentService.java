@@ -42,6 +42,8 @@ class AcquirerPaymentService {
         }
         Instant timestamp = request.pspTimestamp().truncatedTo(ChronoUnit.MICROS);
         Instant expiresAt = request.expiresAt().truncatedTo(ChronoUnit.MICROS);
+        // A replay must see any request already in flight before reporting expiry.
+        payments.lockPspRequest(request.pspTransactionId());
         var existing = payments.findByPspTransaction(request.pspTransactionId());
         if (existing.isPresent()) {
             return matching(existing.get(), request, timestamp, expiresAt);
@@ -54,11 +56,6 @@ class AcquirerPaymentService {
         LocalDate date = LocalDate.ofInstant(now, ZoneId.of("Europe/Belgrade"));
         int number = payments.nextReferenceNumber(properties.terminalId(), date);
 
-        // A concurrent request may have created this payment while we waited for the daily counter.
-        existing = payments.findByPspTransaction(request.pspTransactionId());
-        if (existing.isPresent()) {
-            return matching(existing.get(), request, timestamp, expiresAt);
-        }
         if (number > 999999) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Daily QR references exhausted");
         }

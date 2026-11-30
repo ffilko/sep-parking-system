@@ -30,7 +30,11 @@ public class PaymentCallbackService {
 
     @Transactional
     public PaymentCallbackResponse confirm(PaymentCallbackRequest request) {
-        ParkingOrder order = orders.findForPaymentUpdate(request.orderId())
+        if ((request.orderId() == null) == (request.merchantOrderReference() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide exactly one parking order identifier");
+        }
+        ParkingOrder order = (request.merchantOrderReference() == null
+                ? orders.findForPaymentUpdate(request.orderId()) : orders.findByPaymentReference(request.merchantOrderReference()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Parking order not found"));
 
         if (order.getTotalPrice().compareTo(request.paidAmount()) != 0 || !order.getCurrency().equals(request.currency())) {

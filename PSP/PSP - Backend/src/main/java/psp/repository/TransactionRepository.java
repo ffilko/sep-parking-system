@@ -22,7 +22,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
 	Optional<Transaction> findForPaymentStart(@Param("id") UUID id);
 
 	@Query("""
-			select t.id from Transaction t where t.bankPaymentId is not null and t.status = :status
+			select t.id from Transaction t where t.bankStan is not null and t.status = :status
 			and (t.bankPollAfter is null or t.bankPollAfter <= :now)
 			order by t.bankPollAfter nulls first, t.id
 			""")

@@ -192,7 +192,8 @@ function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
 
     async function loadOrder() {
       try {
-        const response = await fetch(`/api/parking-orders/${encodeURIComponent(orderId)}`, {
+        const lookup = /^\d+$/.test(orderId) ? encodeURIComponent(orderId) : `reference/${encodeURIComponent(orderId)}`
+        const response = await fetch(`/api/parking-orders/${lookup}`, {
           headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
           signal: controller.signal,
         })
@@ -237,7 +238,7 @@ function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
 
   return (
     <main className="parking-page">
-      <header className="page-heading"><h1>Parking nalog #{orderId}</h1></header>
+      <header className="page-heading"><h1>{order ? `Parking nalog #${order.id}` : 'Parking nalog'}</h1></header>
       {loading && <p className="notice" role="status">Provera statusa naloga…</p>}
       {error && <p className="notice notice-error" role="alert">{error}</p>}
       {(order || !loading) && (
@@ -270,7 +271,7 @@ function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await requestPaymentUrl(orderId, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
+                  const res = await requestPaymentUrl(order.id, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
                   if (res.ok) window.location.assign((await res.json()).paymentUrl)
                   else setError('Servis za plaćanje trenutno nije dostupan. Pokušajte ponovo.')
                 }}

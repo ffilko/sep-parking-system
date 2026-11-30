@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import psp.integration.acquirer.AcquirerClient;
+import psp.integration.acquirer.AcquirerClient.PaymentRequest;
 import psp.integration.acquirer.AcquirerClient.PaymentResponse;
 import psp.integration.parking.ParkingCallbackClient;
 import psp.model.Transaction;
@@ -48,10 +49,11 @@ public class QrPaymentReconciliation {
         }
         for (UUID id : transactions.dueBankPolls(TransactionStatus.IN_PROGRESS, Instant.now(), BATCH)) {
             try {
-                UUID bankId = transaction.execute(status -> claimPoll(id));
-                if (bankId != null) {
-                    PaymentResponse response = bank.status(bankId);
-                    transaction.executeWithoutResult(status -> applyBankResult(id, response));
+                Poll poll = transaction.execute(status -> claimPoll(id));
+                if (poll != null) {
+                    PaymentResponse response = poll.bankId() == null
+                            ? bank.recover(poll.recovery()) : bank.status(poll.bankId());
+                    transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
                 }
             } catch (RuntimeException exception) {
                 log.warn("QR bank status will be checked again for {} ({})", id, exception.getClass().getSimpleName());
@@ -59,7 +61,7 @@ public class QrPaymentReconciliation {
         }
     }
 
-    private UUID claimPoll(UUID id) {
+    private Poll claimPoll(UUID id) {
         var payment = lock(id);
         Instant now = Instant.now();
         if (payment.getStatus() != TransactionStatus.IN_PROGRESS
@@ -67,20 +69,28 @@ public class QrPaymentReconciliation {
             return null;
         }
         payment.scheduleBankPoll(now.plusSeconds(10));
-        return payment.getBankPaymentId();
+        UUID bankId = payment.getBankPaymentId();
+        return new Poll(bankId, bankId == null ? QrPaymentStartService.bankRequest(payment) : null);
     }
 
-    private void applyBankResult(UUID id, PaymentResponse response) {
+    private void applyBankResult(UUID id, Poll poll, PaymentResponse response) {
         var payment = lock(id);
         if (payment.getStatus() != TransactionStatus.IN_PROGRESS) {
             return;
         }
         Instant now = Instant.now();
+        UUID existingBankId = payment.getBankPaymentId();
+        if (poll.recovery() != null && response == null) {
+            if (existingBankId == null && !now.isBefore(poll.recovery().expiresAt())) {
+                payment.recordBankResult(TransactionStatus.EXPIRED, null, null, now);
+            }
+            return;
+        }
         if (response == null || !id.equals(response.pspTransactionId())
-                || !payment.getBankPaymentId().equals(response.paymentId())
+                || (existingBankId != null && !existingBankId.equals(response.paymentId()))
                 || !payment.getBankStan().equals(response.stan()) || response.amountRsd() == null
-                || payment.getBankAmountRsd() == null
-                || response.amountRsd().compareTo(payment.getBankAmountRsd()) != 0
+                || (existingBankId != null && (payment.getBankAmountRsd() == null
+                || response.amountRsd().compareTo(payment.getBankAmountRsd()) != 0))
                 || response.originalAmount() == null || response.originalAmount().compareTo(payment.getAmount()) != 0
                 || !payment.getCurrency().equals(response.originalCurrency())
                 || !payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS).equals(response.expiresAt())
@@ -94,17 +104,19 @@ public class QrPaymentReconciliation {
             case "EXPIRED" -> TransactionStatus.EXPIRED;
             default -> throw new IllegalStateException("Unrecognized bank status");
         };
-        if (outcome == null) {
-            return;
-        }
-        if (outcome != TransactionStatus.EXPIRED && (response.globalTransactionId() == null
+        if (outcome != null && outcome != TransactionStatus.EXPIRED && (response.globalTransactionId() == null
                 || response.acquirerTimestamp() == null || !response.acquirerTimestamp().isBefore(response.expiresAt()))) {
             throw new IllegalStateException("Bank did not provide a valid decision");
         }
         if (outcome == TransactionStatus.EXPIRED && now.isBefore(response.expiresAt())) {
             throw new IllegalStateException("Bank returned expiry before the payment deadline");
         }
-        payment.recordBankResult(outcome, response.globalTransactionId(), response.acquirerTimestamp(), now);
+        if (existingBankId == null) {
+            payment.attachBankPayment(response.paymentId(), response.paymentUrl().toString(), response.amountRsd());
+        }
+        if (outcome != null) {
+            payment.recordBankResult(outcome, response.globalTransactionId(), response.acquirerTimestamp(), now);
+        }
     }
 
     @Scheduled(fixedDelayString = "${psp.qr.callback-delay-ms:5000}")
@@ -138,8 +150,10 @@ public class QrPaymentReconciliation {
             return null;
         }
         String outcome = payment.getStatus() == TransactionStatus.SUCCESS ? "SUCCESS" : "FAILED";
-        var result = new ParkingCallbackClient.Result(Long.parseLong(payment.getMerchantOrderId()), id,
-                outcome, payment.getAmount(), payment.getCurrency());
+        String reference = payment.getMerchantOrderId();
+        boolean legacy = reference.matches("[1-9][0-9]{0,18}");
+        var result = new ParkingCallbackClient.Result(legacy ? Long.valueOf(reference) : null, id,
+                outcome, payment.getAmount(), payment.getCurrency(), legacy ? null : UUID.fromString(reference));
         return new Callback(client.getCallbackSecretEncrypted(), result);
     }
 
@@ -148,4 +162,5 @@ public class QrPaymentReconciliation {
     }
 
     private record Callback(String encryptedSecret, ParkingCallbackClient.Result result) {}
+    private record Poll(UUID bankId, PaymentRequest recovery) {}
 }

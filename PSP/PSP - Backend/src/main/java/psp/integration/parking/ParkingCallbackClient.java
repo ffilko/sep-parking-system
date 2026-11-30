@@ -66,5 +66,6 @@ public class ParkingCallbackClient {
         }
     }
 
-    public record Result(long orderId, UUID pspTransactionId, String status, BigDecimal paidAmount, String currency) {}
+    public record Result(Long orderId, UUID pspTransactionId, String status, BigDecimal paidAmount,
+                         String currency, UUID merchantOrderReference) {}
 }

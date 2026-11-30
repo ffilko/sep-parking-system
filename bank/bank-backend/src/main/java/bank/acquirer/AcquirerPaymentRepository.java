@@ -45,6 +45,11 @@ class AcquirerPaymentRepository {
                 .param(id).query(PAYMENT).optional();
     }
 
+    void lockPspRequest(UUID id) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
+                .param(id.toString()).query((row, index) -> true).single();
+    }
+
     Optional<AcquirerPayment> findByQrContent(String content) {
         return jdbc.sql("SELECT * FROM acquirer_payments WHERE qr_content = ?")
                 .param(content).query(PAYMENT).optional();

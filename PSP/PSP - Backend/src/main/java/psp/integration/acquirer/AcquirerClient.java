@@ -77,6 +77,17 @@ public class AcquirerClient {
     }
 
     public PaymentResponse create(PaymentRequest request) {
+        var response = recover(request);
+        if (response == null || "EXPIRED".equals(response.status())) {
+            throw new ApiException(HttpStatus.GONE, "Bank payment has expired");
+        }
+        if (!"PENDING".equals(response.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Bank already processed the payment");
+        }
+        return response;
+    }
+
+    public PaymentResponse recover(PaymentRequest request) {
         try {
             var response = client.post().uri("/api/acquirer/payments")
                     .header("X-Acquirer-Api-Key", apiKey).body(request)
@@ -93,16 +104,10 @@ public class AcquirerClient {
                     || ("RSD".equals(request.currency()) && response.amountRsd().compareTo(request.amount()) != 0)) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Invalid bank payment response");
             }
-            if ("EXPIRED".equals(response.status())) {
-                throw new ApiException(HttpStatus.GONE, "Bank payment has expired");
-            }
-            if (!"PENDING".equals(response.status())) {
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "Unexpected bank payment status");
-            }
             return response;
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == 410) {
-                throw new ApiException(HttpStatus.GONE, "Bank payment has expired");
+                return null;
             }
             if (exception.getStatusCode().value() == 422) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Bank cannot process this currency or method");
