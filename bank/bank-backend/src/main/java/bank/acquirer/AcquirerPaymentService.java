@@ -69,7 +69,7 @@ class AcquirerPaymentService {
                 properties.terminalId(), date.getYear() % 100, date.getDayOfYear(), number);
         String content = codec.encode(new IpsQrPayload(properties.account(), properties.recipient(),
                 quote.amountRsd(), properties.paymentCode(), properties.merchantCategory(),
-                reference, reference, "Parking"));
+                reference, "Parking"));
         payments.insertIfAbsent(new AcquirerPayment(UUID.randomUUID(), request.pspTransactionId(),
                 request.merchantId(), request.stan(), timestamp, request.amount(), request.currency(),
                 expiresAt, content, quote));

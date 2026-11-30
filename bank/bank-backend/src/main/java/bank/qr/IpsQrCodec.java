@@ -11,7 +11,7 @@ import java.util.StringJoiner;
 
 public final class IpsQrCodec {
 
-    private static final Set<String> TAGS = Set.of("K", "V", "C", "R", "N", "I", "SF", "M", "RO", "RP", "S");
+    private static final Set<String> TAGS = Set.of("K", "V", "C", "R", "N", "I", "SF", "M", "RP", "S");
     private static final String TEXT = "[A-Za-z0-9ČĆŽŠĐčćžšđ !\"#$%&'()*+,./:;<=>?@\\[\\]^`_{|}~–‘’“”-]+";
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("999999999999.99");
 
@@ -26,7 +26,6 @@ public final class IpsQrCodec {
         add(code, "I", "RSD" + amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString().replace('.', ','));
         add(code, "SF", payment.paymentCode());
         add(code, "M", payment.merchantCategory());
-        add(code, "RO", payment.creditReference());
         add(code, "RP", payment.transactionReference());
         if (payment.purpose() != null) {
             add(code, "S", payment.purpose());
@@ -57,7 +56,6 @@ public final class IpsQrCodec {
         require(rsd.signum() > 0 && rsd.compareTo(MAX_AMOUNT) <= 0, "Invalid RSD amount");
         String paymentCode = field(fields, "SF", "[0-9]{3}");
         String category = field(fields, "M", "[0-9]{4}");
-        String reference = field(fields, "RO", "[A-Za-z0-9]{1,25}");
         String transactionReference = field(fields, "RP", "[A-Za-z0-9]{8}[0-9]{11}");
         int year = 2000 + Integer.parseInt(transactionReference.substring(8, 10));
         int day = Integer.parseInt(transactionReference.substring(10, 13));
@@ -66,7 +64,7 @@ public final class IpsQrCodec {
         if (purpose != null) {
             require(purpose.length() <= 35 && !purpose.isBlank() && purpose.matches(TEXT), "Invalid IPS purpose");
         }
-        return new IpsQrPayload(account, fields.get("N"), rsd, paymentCode, category, reference,
+        return new IpsQrPayload(account, fields.get("N"), rsd, paymentCode, category,
                 transactionReference, purpose);
     }
 
