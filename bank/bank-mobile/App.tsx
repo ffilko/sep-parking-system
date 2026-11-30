@@ -17,7 +17,7 @@ function Action({ title, onPress, secondary = false, disabled = false }: {
 }) {
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-      style={[styles.button, secondary && styles.secondary, disabled && styles.disabled]}>
+      style={({ pressed }) => [styles.button, secondary && styles.secondary, pressed && styles.pressed, disabled && styles.disabled]}>
       <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>
     </Pressable>
   );
@@ -167,9 +167,12 @@ function MobileBank() {
         {!!token && screen.kind === 'scan' && <>
           <Text style={styles.heading}>Skeniraj QR kod</Text>
           {permission?.granted ? (
-            <CameraView style={styles.camera} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={({ data }) => { void scan(data); }}
-              onMountError={() => { goHome(); setError('Kamera se nije mogla otvoriti.'); }} />
+            <View style={styles.camera}>
+              <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={({ data }) => { void scan(data); }}
+                onMountError={() => { goHome(); setError('Kamera se nije mogla otvoriti.'); }} />
+              <View pointerEvents="none" style={styles.scanFrame} />
+            </View>
           ) : (
             <Action title={permission?.canAskAgain === false ? 'Otvori postavke kamere' : 'Dozvoli pristup kameri'}
               disabled={!permission} onPress={() => {
@@ -200,8 +203,11 @@ function MobileBank() {
         </>}
         {!!token && screen.kind === 'result' && <>
           <Text style={styles.heading}>{screen.result.status === 'SUCCESS' ? 'Plaćanje je potvrđeno' : 'Plaćanje je odbijeno'}</Text>
-          <Text style={styles.label}>ID transakcije</Text>
-          <Text selectable style={styles.body}>{screen.result.globalTransactionId}</Text>
+          <View style={[styles.card, styles.resultCard,
+            screen.result.status === 'SUCCESS' ? styles.successResult : styles.failedResult]}>
+            <Text style={styles.label}>ID transakcije</Text>
+            <Text selectable style={[styles.body, styles.transactionId]}>{screen.result.globalTransactionId}</Text>
+          </View>
           <Action title="Završi" onPress={goHome} />
         </>}
         {busy && <ActivityIndicator color={colors.accent} accessibilityLabel="Učitavanje" />}
@@ -227,10 +233,16 @@ const styles = StyleSheet.create({
   input: { backgroundColor: colors.white, borderColor: '#b3c9c4', borderWidth: 1, borderRadius: 10, padding: 14, fontSize: 17, color: colors.ink },
   button: { backgroundColor: colors.accent, alignItems: 'center', borderRadius: 10, padding: 14 },
   secondary: { backgroundColor: '#d3e6df' },
+  pressed: { opacity: 0.82 },
   disabled: { opacity: 0.55 },
   buttonText: { color: colors.white, fontWeight: '700', fontSize: 16 },
   secondaryText: { color: colors.accent },
-  camera: { minHeight: 310, overflow: 'hidden', borderRadius: 14 },
+  camera: { minHeight: 310, overflow: 'hidden', borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink },
+  scanFrame: { width: '68%', maxWidth: 220, aspectRatio: 1, borderWidth: 2, borderColor: colors.white, borderRadius: 18 },
   card: { backgroundColor: colors.white, borderRadius: 14, padding: 20, gap: 8 },
+  resultCard: { borderLeftWidth: 4 },
+  successResult: { borderLeftColor: colors.accent },
+  failedResult: { borderLeftColor: colors.error },
+  transactionId: { fontVariant: ['tabular-nums'], fontSize: 15 },
   error: { color: colors.error, fontWeight: '600', fontSize: 15 },
 });
