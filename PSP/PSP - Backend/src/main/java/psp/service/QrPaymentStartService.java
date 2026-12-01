@@ -21,11 +21,15 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class QrPaymentStartService {
+
+    // Both go through the bank in the same way; only the bank page differs.
+    private static final Set<String> BANK_METHODS = Set.of("QR", "CARD");
 
     private final TransactionRepository transactions;
     private final ClientPaymentMethodRepository methods;
@@ -55,20 +59,22 @@ public class QrPaymentStartService {
         String reference = payment.getMerchantOrderId();
         boolean legacy = reference.matches("[1-9][0-9]{0,18}");
         if (payment.getBankPaymentId() == null || payment.getPaymentMethod() == null
-                || !"QR".equals(payment.getPaymentMethod().getCode())
+                || !BANK_METHODS.contains(payment.getPaymentMethod().getCode())
                 || (!legacy && !reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
             throw new ApiException(HttpStatus.NOT_FOUND, "Parking return is unavailable");
         }
         bank.merchantIdFor(payment.getClient().getMerchantId());
         return UriComponentsBuilder.fromUri(parkingOrderBase)
-                .pathSegment(payment.getMerchantOrderId()).queryParam("fromPayment", "qr").build().toUri();
+                .pathSegment(payment.getMerchantOrderId())
+                .queryParam("fromPayment", payment.getPaymentMethod().getCode().toLowerCase(Locale.ROOT))
+                .build().toUri();
     }
 
     public CheckoutRedirect start(UUID id, String method) {
-        if (!"QR".equals(method)) {
+        if (method == null || !BANK_METHODS.contains(method)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method is not implemented");
         }
-        Checkout checkout = transaction.execute(status -> prepare(id));
+        Checkout checkout = transaction.execute(status -> prepare(id, method));
         if (checkout.redirect() != null) {
             return checkout.redirect();
         }
@@ -76,7 +82,7 @@ public class QrPaymentStartService {
         return transaction.execute(status -> saveResponse(id, response));
     }
 
-    private Checkout prepare(UUID id) {
+    private Checkout prepare(UUID id, String method) {
         Transaction payment = lock(id);
         if (!Instant.now().isBefore(payment.getExpiresAt())) {
             throw new ApiException(HttpStatus.GONE, "Payment page has expired");
@@ -86,6 +92,10 @@ public class QrPaymentStartService {
         }
         String merchant = bank.merchantIdFor(payment.getClient().getMerchantId());
         if (payment.getStatus() == TransactionStatus.IN_PROGRESS && payment.getBankStan() != null) {
+            // One transaction is one bank payment, so its method cannot change after the start.
+            if (!method.equals(payment.getPaymentMethod().getCode())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Payment was already started with another method");
+            }
             if (payment.getBankPaymentUrl() != null) {
                 return new Checkout(null, new CheckoutRedirect(URI.create(payment.getBankPaymentUrl()), payment.getExpiresAt()));
             }
@@ -94,18 +104,19 @@ public class QrPaymentStartService {
         if (payment.getStatus() != TransactionStatus.CREATED) {
             throw new ApiException(HttpStatus.CONFLICT, "Transaction is already being processed");
         }
-        var qr = methods.findByClientId(payment.getClient().getId()).stream()
+        var chosen = methods.findByClientId(payment.getClient().getId()).stream()
                 .filter(ClientPaymentMethod::isActive)
                 .map(ClientPaymentMethod::getPaymentMethod)
-                .filter(candidate -> candidate.isActive() && "QR".equals(candidate.getCode()))
-                .findFirst().orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "QR is not enabled for this merchant"));
+                .filter(candidate -> candidate.isActive() && method.equals(candidate.getCode()))
+                .findFirst().orElseThrow(() ->
+                        new ApiException(HttpStatus.FORBIDDEN, method + " is not enabled for this merchant"));
         if (payment.getAmount().stripTrailingZeros().scale() > 2
                 || payment.getAmount().precision() - payment.getAmount().scale() > 12) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Amount is outside the bank payment range");
         }
         String stan = String.format(Locale.ROOT, "%06d", ThreadLocalRandom.current().nextInt(1_000_000));
         payment.startBankPayment(merchant, stan, Instant.now().truncatedTo(ChronoUnit.MICROS));
-        payment.setPaymentMethod(qr);
+        payment.setPaymentMethod(chosen);
         payment.setStatus(TransactionStatus.IN_PROGRESS);
         return new Checkout(bankRequest(payment), null);
     }
@@ -113,7 +124,7 @@ public class QrPaymentStartService {
     static PaymentRequest bankRequest(Transaction payment) {
         return new PaymentRequest(payment.getId(), payment.getBankMerchantId(), payment.getBankStan(),
                 payment.getBankPspTimestamp(), payment.getAmount().stripTrailingZeros(), payment.getCurrency(),
-                payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS), "QR");
+                payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS), payment.getPaymentMethod().getCode());
     }
 
     private CheckoutRedirect saveResponse(UUID id, PaymentResponse response) {

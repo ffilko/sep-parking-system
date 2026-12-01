@@ -30,7 +30,7 @@ export default function PayPage() {
     const chosen = data.methods.find((m) => m.code === selected)
 
     async function startPayment() {
-        if (selected !== 'QR') {
+        if (selected !== 'QR' && selected !== 'CARD') {
             setConfirmed(true)
             return
         }
