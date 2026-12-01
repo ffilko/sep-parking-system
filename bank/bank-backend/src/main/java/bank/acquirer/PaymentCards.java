@@ -9,11 +9,13 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -43,6 +45,15 @@ class PaymentCards {
                 ON CONFLICT (pan_hmac) DO NOTHING
                 """).params(UUID.randomUUID(), panHmac(pan), pan.substring(pan.length() - 4), DEMO_EXPIRY, username)
                 .update());
+    }
+
+    // The account behind the card; empty when the number, expiry or CVV is wrong.
+    Optional<UUID> account(String pan, String expiry, String securityCode) {
+        return jdbc.sql("SELECT account_id FROM payment_cards WHERE pan_hmac = ? AND expiry = ?")
+                .params(panHmac(pan), expiry).query(UUID.class).optional()
+                .filter(account -> MessageDigest.isEqual(
+                        cvv(pan, expiry).getBytes(StandardCharsets.UTF_8),
+                        securityCode.getBytes(StandardCharsets.UTF_8)));
     }
 
     String panHmac(String pan) {

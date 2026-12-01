@@ -9,10 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Service
@@ -21,12 +19,14 @@ class MobileQrPayments {
     private final JdbcClient jdbc;
     private final AcquirerPaymentRepository payments;
     private final Clock clock;
+    private final FundsReservation funds;
     private final IpsQrCodec codec = new IpsQrCodec();
 
-    MobileQrPayments(JdbcClient jdbc, AcquirerPaymentRepository payments, Clock clock) {
+    MobileQrPayments(JdbcClient jdbc, AcquirerPaymentRepository payments, Clock clock, FundsReservation funds) {
         this.jdbc = jdbc;
         this.payments = payments;
         this.clock = clock;
+        this.funds = funds;
     }
 
     Preview resolve(String content, UUID accountId) {
@@ -44,7 +44,7 @@ class MobileQrPayments {
         IpsQrPayload payload = decode(content);
         var payment = payments.lock(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment request not found"));
-        if (!payment.qrContent().equals(codec.encode(payload))) {
+        if (!codec.encode(payload).equals(payment.qrContent())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "QR does not match the payment");
         }
 
@@ -52,29 +52,10 @@ class MobileQrPayments {
         if (previous.isPresent()) {
             return forAccount(previous.get(), accountId);
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (payment.expiredAt(now)) {
+        if (payment.expiredAt(clock.instant())) {
             throw expired();
         }
-        // Lock the payer before checking expiry again in case another reservation held the account lock.
-        jdbc.sql("SELECT id FROM bank_accounts WHERE id = ? FOR UPDATE")
-                .param(accountId).query(UUID.class).single();
-        now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (payment.expiredAt(now)) {
-            throw expired();
-        }
-        BigDecimal amount = payload.amountRsd();
-        int reserved = jdbc.sql("""
-                UPDATE bank_accounts SET available_rsd = available_rsd - ?
-                WHERE id = ? AND available_rsd >= ?
-                """).params(amount, accountId, amount).update();
-        var result = new QrPaymentResult(accountId, UUID.randomUUID(), reserved == 1 ? "SUCCESS" : "FAILED", now);
-        jdbc.sql("""
-                INSERT INTO qr_payment_results
-                    (payment_id, account_id, global_transaction_id, result, decided_at, amount_rsd)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """).params(id, accountId, result.globalTransactionId(), result.status(), Timestamp.from(now), amount).update();
-        return result;
+        return funds.reserve(payment, accountId, payload.amountRsd());
     }
 
     QrPaymentResult result(UUID id, UUID accountId) {
@@ -83,7 +64,7 @@ class MobileQrPayments {
     }
 
     private QrPaymentResult forAccount(QrPaymentResult result, UUID accountId) {
-        if (!result.accountId().equals(accountId)) {
+        if (!accountId.equals(result.accountId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment result not found");
         }
         return result;
