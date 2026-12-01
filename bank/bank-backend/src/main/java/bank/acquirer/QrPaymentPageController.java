@@ -28,13 +28,15 @@ class QrPaymentPageController {
             .ofPattern("dd.MM.yyyy. HH:mm", Locale.ROOT).withZone(ZoneId.of("Europe/Belgrade"));
 
     private final AcquirerPaymentService service;
+    private final CardPaymentPage cardPage;
     private final URI pspReturnBase;
     private final IpsQrCodec codec = new IpsQrCodec();
     private final IpsQrImageGenerator generator = new IpsQrImageGenerator();
 
-    QrPaymentPageController(AcquirerPaymentService service,
+    QrPaymentPageController(AcquirerPaymentService service, CardPaymentPage cardPage,
                             @Value("${bank.psp-return-base-url}") URI pspReturnBase) {
         this.service = service;
+        this.cardPage = cardPage;
         if (!"https".equalsIgnoreCase(pspReturnBase.getScheme()) || pspReturnBase.getHost() == null
                 || pspReturnBase.getUserInfo() != null || pspReturnBase.getRawQuery() != null
                 || pspReturnBase.getRawFragment() != null) {
@@ -46,6 +48,9 @@ class QrPaymentPageController {
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page(@PathVariable UUID id) {
         var payment = service.get(id);
+        if (payment.qrContent() == null) {
+            return cardPage.show(payment);
+        }
         String returnUrl = UriComponentsBuilder.fromUri(pspReturnBase)
                 .pathSegment("api", "public", "payments", payment.pspTransactionId().toString(), "parking-return")
                 .build().toUriString();

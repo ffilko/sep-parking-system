@@ -17,6 +17,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -24,12 +30,14 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,7 +59,9 @@ class CardPaymentsDatabaseTest {
         byte[] key = new byte[32];
         new SecureRandom().nextBytes(key);
         context = SpringApplication.run(BankApplication.class,
-                "--spring.main.web-application-type=none",
+                // A real web server on a free port, without TLS, so the card page can be requested.
+                "--server.port=0", "--server.ssl.enabled=false",
+                "--BANK_KEYSTORE=unused", "--BANK_KEYSTORE_PASSWORD=unused",
                 "--spring.datasource.url=" + url,
                 "--spring.datasource.username=" + System.getenv().getOrDefault("BANK_TEST_DB_USER", "postgres"),
                 "--spring.datasource.password=" + System.getenv().getOrDefault("BANK_TEST_DB_PASSWORD", ""),
@@ -226,6 +236,120 @@ class CardPaymentsDatabaseTest {
         assertThrows(IllegalTransactionStateException.class,
                 () -> funds.reserve(payment, card.accountId(), new BigDecimal("10.00")));
         assertEquals(new BigDecimal("100.00"), card.balance());
+    }
+
+    @Test
+    void thePspCreatesACardPaymentWithoutAQrCode() {
+        var service = context.getBean(AcquirerPaymentService.class);
+        var request = createRequest("CARD");
+
+        var created = service.create(request);
+
+        assertNull(created.qrContent());
+        assertEquals(created.id(), service.create(request).id());
+        var changedMethod = new CreatePaymentRequest(request.pspTransactionId(), request.merchantId(), request.stan(),
+                request.pspTimestamp(), request.amount(), request.currency(), request.expiresAt(), "QR");
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> service.create(changedMethod)).getStatusCode());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT,
+                assertThrows(ResponseStatusException.class, () -> service.create(createRequest("PAYPAL")))
+                        .getStatusCode());
+        assertNotNull(service.create(createRequest("QR")).qrContent());
+    }
+
+    @Test
+    void theCardPageShowsTheFormWithTheStoredAmount() throws Exception {
+        UUID payment = newPayment("345.50", null, 600);
+
+        var page = get("/pay/" + payment);
+
+        assertEquals(200, page.statusCode());
+        for (String expected : List.of("345,50", "/visa.svg", "/mastercard.svg", "name=\"pan\"",
+                "name=\"expiry\"", "name=\"securityCode\"", "name=\"holderName\"", "/card-form.js")) {
+            assertTrue(page.body().contains(expected), expected);
+        }
+        assertFalse(page.body().contains("name=\"amount\""));
+        assertEquals("no-store", page.headers().firstValue("Cache-Control").orElseThrow());
+        assertTrue(page.headers().firstValue("Content-Security-Policy").orElseThrow()
+                .contains("script-src 'self'"));
+        for (String file : List.of("/visa.svg", "/mastercard.svg", "/card-form.js", "/card-checkout.css")) {
+            assertEquals(200, get(file).statusCode(), file);
+        }
+    }
+
+    @Test
+    void aMalformedSubmissionShowsErrorsWithoutRepeatingTheCardData() throws Exception {
+        var card = newCard("100.00");
+        UUID payment = newPayment("10.00", null, 600);
+
+        var page = submit(payment, new CardForm(card.pan(), "12/30", "98", "Pera Peric"));
+
+        assertEquals(422, page.statusCode());
+        assertTrue(page.body().contains("Sigurnosni kod ima tačno 3 cifre."));
+        assertFalse(page.body().contains(card.pan()));
+        assertFalse(page.body().contains("value="));
+        assertTrue(payments.findResult(payment).isEmpty());
+    }
+
+    @Test
+    void aSubmittedFormChargesOnceAndShowsTheResult() throws Exception {
+        var card = newCard("100.00");
+        UUID payment = newPayment("10.00", null, 600);
+
+        var first = submit(payment, card.form());
+        var second = submit(payment, card.form());
+
+        assertEquals(303, first.statusCode());
+        assertEquals("/pay/" + payment, first.headers().firstValue("Location").orElseThrow());
+        assertEquals(303, second.statusCode());
+        var result = get("/pay/" + payment);
+        assertTrue(result.body().contains("Plaćanje je potvrđeno"));
+        assertFalse(result.body().contains("<form"));
+        assertEquals(new BigDecimal("90.00"), card.balance());
+    }
+
+    @Test
+    void anExpiredPaymentAndAQrPaymentDoNotAcceptACard() throws Exception {
+        var card = newCard("100.00");
+        UUID expired = newPayment("10.00", null, -1);
+        UUID qr = newPayment("10.00", qrContent("10.00"), 600);
+
+        assertEquals(303, submit(expired, card.form()).statusCode());
+        assertEquals(410, get("/pay/" + expired).statusCode());
+        assertEquals(404, submit(qr, card.form()).statusCode());
+        assertTrue(get("/pay/" + qr).body().contains("data:image/png;base64,"));
+        assertEquals(new BigDecimal("100.00"), card.balance());
+    }
+
+    private static CreatePaymentRequest createRequest(String method) {
+        Instant now = Instant.now();
+        return new CreatePaymentRequest(UUID.randomUUID(), "test",
+                String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000)), now, new BigDecimal("15.00"),
+                "RSD", now.plusSeconds(600), method);
+    }
+
+    private static HttpResponse<String> get(String path) throws Exception {
+        return send(HttpRequest.newBuilder(address(path)));
+    }
+
+    private static HttpResponse<String> submit(UUID payment, CardForm form) throws Exception {
+        String body = Map.of("pan", form.pan(), "expiry", form.expiry(), "securityCode", form.securityCode(),
+                        "holderName", form.holderName()).entrySet().stream()
+                .map(field -> field.getKey() + "=" + URLEncoder.encode(field.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        return send(HttpRequest.newBuilder(address("/pay/" + payment))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body)));
+    }
+
+    private static URI address(String path) {
+        return URI.create("http://localhost:" + context.getEnvironment().getProperty("local.server.port") + path);
+    }
+
+    private static HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     private static List<QrPaymentResult> submitTogether(UUID account, List<Callable<QrPaymentResult>> attempts)
