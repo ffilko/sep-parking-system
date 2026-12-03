@@ -27,16 +27,18 @@ class MobileBankAccounts implements ApplicationRunner {
 
     private final JdbcClient jdbc;
     private final Clock clock;
+    private final PaymentCards cards;
     private final String firstPassword;
     private final String secondPassword;
     private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
     private final SecureRandom random = new SecureRandom();
 
-    MobileBankAccounts(JdbcClient jdbc, Clock clock,
+    MobileBankAccounts(JdbcClient jdbc, Clock clock, PaymentCards cards,
                        @Value("${bank.demo.first-password:}") String firstPassword,
                        @Value("${bank.demo.second-password:}") String secondPassword) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.cards = cards;
         this.firstPassword = firstPassword;
         this.secondPassword = secondPassword;
     }
@@ -45,6 +47,7 @@ class MobileBankAccounts implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         addDemoAccount("kupac1", firstPassword, "5000.00");
         addDemoAccount("kupac2", secondPassword, "50.00");
+        cards.addDemoCards();
     }
 
     private void addDemoAccount(String username, String password, String balance) {

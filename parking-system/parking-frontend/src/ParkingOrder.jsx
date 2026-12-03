@@ -169,7 +169,7 @@ export function ParkingOrderDetails({ numberFormat }) {
   const { orderId } = useParams()
   const [searchParams] = useSearchParams()
   return <OrderDetails key={orderId} orderId={orderId} numberFormat={numberFormat}
-    returnedFromQr={searchParams.get('fromPayment') === 'qr'} />
+    returnedFromQr={['qr', 'card'].includes(searchParams.get('fromPayment'))} />
 }
 
 function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
