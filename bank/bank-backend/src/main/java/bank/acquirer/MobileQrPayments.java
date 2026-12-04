@@ -44,7 +44,7 @@ class MobileQrPayments {
         IpsQrPayload payload = decode(content);
         var payment = payments.lock(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment request not found"));
-        if (!codec.encode(payload).equals(payment.qrContent())) {
+        if (payment.method() != PaymentMethod.QR || !codec.encode(payload).equals(payment.qrContent())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "QR does not match the payment");
         }
 

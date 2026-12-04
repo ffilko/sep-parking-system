@@ -246,6 +246,7 @@ class CardPaymentsDatabaseTest {
         var created = service.create(request);
 
         assertNull(created.qrContent());
+        assertEquals(PaymentMethod.CARD, created.method());
         assertEquals(created.id(), service.create(request).id());
         var changedMethod = new CreatePaymentRequest(request.pspTransactionId(), request.merchantId(), request.stan(),
                 request.pspTimestamp(), request.amount(), request.currency(), request.expiresAt(), "QR");
@@ -254,7 +255,9 @@ class CardPaymentsDatabaseTest {
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT,
                 assertThrows(ResponseStatusException.class, () -> service.create(createRequest("PAYPAL")))
                         .getStatusCode());
-        assertNotNull(service.create(createRequest("QR")).qrContent());
+        var qr = service.create(createRequest("QR"));
+        assertEquals(PaymentMethod.QR, qr.method());
+        assertNotNull(qr.qrContent());
     }
 
     @Test
@@ -405,7 +408,8 @@ class CardPaymentsDatabaseTest {
         UUID id = UUID.randomUUID();
         payments.insertIfAbsent(new AcquirerPayment(id, UUID.randomUUID(), "test",
                 String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000)), now, value, "RSD",
-                now.plusSeconds(secondsToLive), qrContent, new ExchangeRates.Quote(value, BigDecimal.ONE, "RSD", null)));
+                now.plusSeconds(secondsToLive), qrContent == null ? PaymentMethod.CARD : PaymentMethod.QR,
+                qrContent, new ExchangeRates.Quote(value, BigDecimal.ONE, "RSD", null)));
         return id;
     }
 

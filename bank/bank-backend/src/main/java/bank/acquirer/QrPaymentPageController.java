@@ -49,7 +49,7 @@ class QrPaymentPageController {
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page(@PathVariable UUID id) {
         var payment = service.get(id);
-        if (payment.qrContent() == null) {
+        if (payment.method() == PaymentMethod.CARD) {
             return cardPage.show(payment);
         }
         String returnUrl = UriComponentsBuilder.fromUri(pspReturnBase)
@@ -85,7 +85,7 @@ class QrPaymentPageController {
     @GetMapping(value = "/pay/{id}/qr-status", produces = MediaType.TEXT_PLAIN_VALUE)
     ResponseEntity<String> qrStatus(@PathVariable UUID id) {
         var payment = service.get(id);
-        if (payment.qrContent() == null) {
+        if (payment.method() != PaymentMethod.QR) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "QR payment not found");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.status(payment).status());
