@@ -61,7 +61,7 @@ public class PaymentService {
 				throw new ApiException(HttpStatus.CONFLICT,
 						"A transaction with this merchantOrderId already exists with a different amount or currency");
 			}
-			if (hasStartedQr(existing) && Instant.now().isBefore(existing.getExpiresAt())) {
+			if (hasStartedBankPayment(existing) && Instant.now().isBefore(existing.getExpiresAt())) {
 				return response(existing);
 			}
 			if (existing.getStatus() != TransactionStatus.CREATED) {
@@ -83,7 +83,7 @@ public class PaymentService {
 		Transaction tx = transactions.findById(id)
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Transaction does not exist"));
 
-		if (tx.getStatus() != TransactionStatus.CREATED && !hasStartedQr(tx)) {
+		if (tx.getStatus() != TransactionStatus.CREATED && !hasStartedBankPayment(tx)) {
 			throw new ApiException(HttpStatus.CONFLICT, "Transaction has already been processed");
 		}
 		if (tx.getExpiresAt().isBefore(Instant.now())) {
@@ -116,7 +116,7 @@ public class PaymentService {
 		return new PaymentInitResponse(tx.getId(), frontendUrl + "/pay/" + tx.getId(), tx.getExpiresAt());
 	}
 
-	private boolean hasStartedQr(Transaction tx) {
+	private boolean hasStartedBankPayment(Transaction tx) {
 		return tx.getStatus() == TransactionStatus.IN_PROGRESS && tx.getBankStan() != null;
 	}
 }

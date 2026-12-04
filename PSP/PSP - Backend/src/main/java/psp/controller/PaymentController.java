@@ -9,7 +9,7 @@ import psp.dto.PaymentInitRequest;
 import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
 import psp.service.PaymentService;
-import psp.service.QrPaymentStartService;
+import psp.service.BankPaymentStartService;
 import jakarta.validation.constraints.NotBlank;
 
 import java.util.UUID;
@@ -18,11 +18,11 @@ import java.util.UUID;
 public class PaymentController {
 
 	private final PaymentService service;
-	private final QrPaymentStartService qr;
+	private final BankPaymentStartService bankPayments;
 
-	public PaymentController(PaymentService service, QrPaymentStartService qr) {
+	public PaymentController(PaymentService service, BankPaymentStartService bankPayments) {
 		this.service = service;
-		this.qr = qr;
+		this.bankPayments = bankPayments;
 	}
 
 	@PostMapping("/api/payments/init")
@@ -38,9 +38,9 @@ public class PaymentController {
 	}
 
 	@PostMapping("/api/public/payments/{id}/method")
-	public QrPaymentStartService.CheckoutRedirect start(@PathVariable UUID id,
+	public BankPaymentStartService.CheckoutRedirect start(@PathVariable UUID id,
 	                                                     @Valid @RequestBody MethodRequest request) {
-		return qr.start(id, request.method());
+		return bankPayments.start(id, request.method());
 	}
 
 	public record MethodRequest(@NotBlank String method) {}
@@ -48,6 +48,6 @@ public class PaymentController {
 	@GetMapping("/api/public/payments/{id}/parking-return")
 	public ResponseEntity<Void> parkingReturn(@PathVariable UUID id) {
 		return ResponseEntity.status(HttpStatus.SEE_OTHER).cacheControl(CacheControl.noStore())
-				.location(qr.parkingReturn(id)).build();
+				.location(bankPayments.parkingReturn(id)).build();
 	}
 }

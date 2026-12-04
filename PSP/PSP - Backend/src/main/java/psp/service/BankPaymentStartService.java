@@ -26,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
-public class QrPaymentStartService {
+public class BankPaymentStartService {
 
     // Both go through the bank in the same way; only the bank page differs.
     private static final Set<String> BANK_METHODS = Set.of("QR", "CARD");
@@ -37,7 +37,7 @@ public class QrPaymentStartService {
     private final TransactionTemplate transaction;
     private final URI parkingOrderBase;
 
-    public QrPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
+    public BankPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
                                  AcquirerClient bank, PlatformTransactionManager manager,
                                  @Value("${psp.parking.return-base-url}") URI parkingOrderBase) {
         this.transactions = transactions;
