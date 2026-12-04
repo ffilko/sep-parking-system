@@ -38,7 +38,10 @@ class AcquirerPaymentService {
         if (!properties.merchantId().equals(request.merchantId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unknown bank merchant");
         }
-        if (!"QR".equals(request.method()) && !"CARD".equals(request.method())) {
+        PaymentMethod method;
+        try {
+            method = PaymentMethod.valueOf(request.method() == null ? "" : request.method());
+        } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Unsupported payment method");
         }
         Instant timestamp = request.pspTimestamp().truncatedTo(ChronoUnit.MICROS);
@@ -47,24 +50,23 @@ class AcquirerPaymentService {
         payments.lockPspRequest(request.pspTransactionId());
         var existing = payments.findByPspTransaction(request.pspTransactionId());
         if (existing.isPresent()) {
-            return matching(existing.get(), request, timestamp, expiresAt);
+            return matching(existing.get(), request, method, timestamp, expiresAt);
         }
         Instant now = clock.instant();
         if (!expiresAt.isAfter(now) || !expiresAt.isAfter(timestamp)) {
             throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
         }
         var quote = exchangeRates.quote(request.amount(), request.currency());
-        // A card payment has no QR content.
-        String content = "CARD".equals(request.method()) ? null : qrContent(quote.amountRsd(), now);
+        String content = method == PaymentMethod.QR ? qrContent(quote.amountRsd(), now) : null;
         if (!expiresAt.isAfter(clock.instant())) {
             throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
         }
         payments.insertIfAbsent(new AcquirerPayment(UUID.randomUUID(), request.pspTransactionId(),
                 request.merchantId(), request.stan(), timestamp, request.amount(), request.currency(),
-                expiresAt, content, quote));
+                expiresAt, method, content, quote));
         return matching(payments.findByPspTransaction(request.pspTransactionId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Bank trace already exists")),
-                request, timestamp, expiresAt);
+                request, method, timestamp, expiresAt);
     }
 
     private String qrContent(BigDecimal amountRsd, Instant now) {
@@ -100,12 +102,12 @@ class AcquirerPaymentService {
 
     record StatusSnapshot(String status, QrPaymentResult result) {}
 
-    private AcquirerPayment matching(AcquirerPayment payment, CreatePaymentRequest request,
+    private AcquirerPayment matching(AcquirerPayment payment, CreatePaymentRequest request, PaymentMethod method,
                                       Instant timestamp, Instant expiresAt) {
         if (!payment.merchantId().equals(request.merchantId()) || !payment.stan().equals(request.stan())
                 || !payment.pspTimestamp().equals(timestamp) || !payment.expiresAt().equals(expiresAt)
                 || payment.amount().compareTo(request.amount()) != 0 || !payment.currency().equals(request.currency())
-                || (payment.qrContent() == null) != "CARD".equals(request.method())) {
+                || payment.method() != method) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment request data changed");
         }
         return payment;

@@ -5,7 +5,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 import psp.common.ApiException;
 import psp.integration.acquirer.AcquirerClient;
@@ -26,7 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
-public class QrPaymentStartService {
+public class BankPaymentStartService {
 
     // Both go through the bank in the same way; only the bank page differs.
     private static final Set<String> BANK_METHODS = Set.of("QR", "CARD");
@@ -34,15 +33,18 @@ public class QrPaymentStartService {
     private final TransactionRepository transactions;
     private final ClientPaymentMethodRepository methods;
     private final AcquirerClient bank;
+    private final BankPaymentReconciliation reconciliation;
     private final TransactionTemplate transaction;
     private final URI parkingOrderBase;
 
-    public QrPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
-                                 AcquirerClient bank, PlatformTransactionManager manager,
+    public BankPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
+                                 AcquirerClient bank, BankPaymentReconciliation reconciliation,
+                                 PlatformTransactionManager manager,
                                  @Value("${psp.parking.return-base-url}") URI parkingOrderBase) {
         this.transactions = transactions;
         this.methods = methods;
         this.bank = bank;
+        this.reconciliation = reconciliation;
         this.transaction = new TransactionTemplate(manager);
         if (!"https".equalsIgnoreCase(parkingOrderBase.getScheme()) || parkingOrderBase.getHost() == null
                 || parkingOrderBase.getUserInfo() != null || parkingOrderBase.getRawQuery() != null
@@ -52,8 +54,24 @@ public class QrPaymentStartService {
         this.parkingOrderBase = parkingOrderBase;
     }
 
-    @Transactional(readOnly = true)
     public URI parkingReturn(UUID id) {
+        UUID pendingBankId = transaction.execute(status -> {
+            var payment = findReturnPayment(id);
+            var client = payment.getClient();
+            if ("QR".equals(payment.getPaymentMethod().getCode())
+                    && payment.getStatus() == TransactionStatus.IN_PROGRESS
+                    && (client.getSuccessUrl() != null || client.getFailedUrl() != null)) {
+                return payment.getBankPaymentId();
+            }
+            return null;
+        });
+        if (pendingBankId != null) {
+            reconciliation.refreshForReturn(id, pendingBankId);
+        }
+        return transaction.execute(status -> returnLocation(findReturnPayment(id)));
+    }
+
+    private Transaction findReturnPayment(UUID id) {
         var payment = transactions.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Transaction does not exist"));
         String reference = payment.getMerchantOrderId();
@@ -64,10 +82,43 @@ public class QrPaymentStartService {
             throw new ApiException(HttpStatus.NOT_FOUND, "Parking return is unavailable");
         }
         bank.merchantIdFor(payment.getClient().getMerchantId());
+        return payment;
+    }
+
+    private URI returnLocation(Transaction payment) {
+        if ("QR".equals(payment.getPaymentMethod().getCode())) {
+            var client = payment.getClient();
+            String configured = switch (payment.getStatus()) {
+                case SUCCESS -> client.getSuccessUrl();
+                case FAILED, EXPIRED -> client.getFailedUrl();
+                case ERROR -> client.getErrorUrl();
+                case CREATED, IN_PROGRESS -> null;
+            };
+            URI destination = configuredReturn(configured, payment.getMerchantOrderId());
+            if (destination != null) {
+                return destination;
+            }
+        }
         return UriComponentsBuilder.fromUri(parkingOrderBase)
                 .pathSegment(payment.getMerchantOrderId())
                 .queryParam("fromPayment", payment.getPaymentMethod().getCode().toLowerCase(Locale.ROOT))
                 .build().toUri();
+    }
+
+    private URI configuredReturn(String configured, String orderId) {
+        if (configured == null || configured.isBlank()) {
+            return null;
+        }
+        try {
+            URI destination = URI.create(configured.replace("{merchantOrderId}", orderId));
+            if ("https".equalsIgnoreCase(destination.getScheme()) && destination.getHost() != null
+                    && destination.getUserInfo() == null) {
+                return destination;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Older client configurations can contain malformed URLs.
+        }
+        return null;
     }
 
     public CheckoutRedirect start(UUID id, String method) {
@@ -78,8 +129,32 @@ public class QrPaymentStartService {
         if (checkout.redirect() != null) {
             return checkout.redirect();
         }
-        PaymentResponse response = bank.create(checkout.request());
+        PaymentResponse response;
+        try {
+            response = bank.create(checkout.request());
+        } catch (ApiException exception) {
+            if ("QR".equals(method) && exception.getStatus() == HttpStatus.UNPROCESSABLE_CONTENT) {
+                CheckoutRedirect redirect = transaction.execute(status -> rejectQrStart(id));
+                if (redirect != null) {
+                    return redirect;
+                }
+            }
+            throw exception;
+        }
         return transaction.execute(status -> saveResponse(id, response));
+    }
+
+    private CheckoutRedirect rejectQrStart(UUID id) {
+        Transaction payment = lock(id);
+        if (payment.getStatus() != TransactionStatus.IN_PROGRESS || payment.getBankPaymentId() != null) {
+            return null;
+        }
+        URI destination = configuredReturn(payment.getClient().getErrorUrl(), payment.getMerchantOrderId());
+        if (destination == null) {
+            return null;
+        }
+        payment.recordBankResult(TransactionStatus.ERROR, null, null, Instant.now());
+        return new CheckoutRedirect(destination, payment.getExpiresAt());
     }
 
     private Checkout prepare(UUID id, String method) {

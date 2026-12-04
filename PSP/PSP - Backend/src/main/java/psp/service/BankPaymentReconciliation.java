@@ -21,9 +21,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Service
-public class QrPaymentReconciliation {
+public class BankPaymentReconciliation {
 
-    private static final Logger log = LoggerFactory.getLogger(QrPaymentReconciliation.class);
+    private static final Logger log = LoggerFactory.getLogger(BankPaymentReconciliation.class);
     private static final PageRequest BATCH = PageRequest.of(0, 5);
 
     private final TransactionRepository transactions;
@@ -32,7 +32,7 @@ public class QrPaymentReconciliation {
     private final CryptoService crypto;
     private final TransactionTemplate transaction;
 
-    public QrPaymentReconciliation(TransactionRepository transactions, AcquirerClient bank,
+    public BankPaymentReconciliation(TransactionRepository transactions, AcquirerClient bank,
                                    ParkingCallbackClient parking, CryptoService crypto,
                                    PlatformTransactionManager manager) {
         this.transactions = transactions;
@@ -56,8 +56,18 @@ public class QrPaymentReconciliation {
                     transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
                 }
             } catch (RuntimeException exception) {
-                log.warn("QR bank status will be checked again for {} ({})", id, exception.getClass().getSimpleName());
+                log.warn("Bank payment status will be checked again for {} ({})", id, exception.getClass().getSimpleName());
             }
+        }
+    }
+
+    void refreshForReturn(UUID id, UUID bankId) {
+        try {
+            var poll = new Poll(bankId, null);
+            PaymentResponse response = bank.status(bankId);
+            transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
+        } catch (RuntimeException exception) {
+            log.warn("Bank status unavailable during QR return for {} ({})", id, exception.getClass().getSimpleName());
         }
     }
 
@@ -70,7 +80,7 @@ public class QrPaymentReconciliation {
         }
         payment.scheduleBankPoll(now.plusSeconds(10));
         UUID bankId = payment.getBankPaymentId();
-        return new Poll(bankId, bankId == null ? QrPaymentStartService.bankRequest(payment) : null);
+        return new Poll(bankId, bankId == null ? BankPaymentStartService.bankRequest(payment) : null);
     }
 
     private void applyBankResult(UUID id, Poll poll, PaymentResponse response) {
@@ -95,7 +105,7 @@ public class QrPaymentReconciliation {
                 || !payment.getCurrency().equals(response.originalCurrency())
                 || !payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS).equals(response.expiresAt())
                 || response.status() == null) {
-            throw new IllegalStateException("Bank status did not match QR request");
+            throw new IllegalStateException("Bank status did not match the payment request");
         }
         TransactionStatus outcome = switch (response.status()) {
             case "PENDING" -> null;
@@ -132,7 +142,7 @@ public class QrPaymentReconciliation {
                     transaction.executeWithoutResult(status -> lock(id).completeCallback(Instant.now()));
                 }
             } catch (RuntimeException exception) {
-                log.warn("QR parking callback was not acknowledged for {} ({})", id, exception.getClass().getSimpleName());
+                log.warn("Parking callback was not acknowledged for {} ({})", id, exception.getClass().getSimpleName());
             }
         }
     }

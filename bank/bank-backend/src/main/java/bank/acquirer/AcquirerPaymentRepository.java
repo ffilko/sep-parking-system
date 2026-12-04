@@ -20,7 +20,8 @@ class AcquirerPaymentRepository {
             row.getObject("id", UUID.class), row.getObject("psp_transaction_id", UUID.class),
             row.getString("merchant_id"), row.getString("stan"), row.getTimestamp("psp_timestamp").toInstant(),
             row.getBigDecimal("amount"), row.getString("currency"),
-            row.getTimestamp("expires_at").toInstant(), row.getString("qr_content"),
+            row.getTimestamp("expires_at").toInstant(), PaymentMethod.valueOf(row.getString("payment_method")),
+            row.getString("qr_content"),
             new ExchangeRates.Quote(row.getBigDecimal("amount_rsd"), row.getBigDecimal("exchange_rate"),
                     row.getString("exchange_source"), publishedAt(row)));
 
@@ -51,8 +52,8 @@ class AcquirerPaymentRepository {
     }
 
     Optional<AcquirerPayment> findByQrContent(String content) {
-        return jdbc.sql("SELECT * FROM acquirer_payments WHERE qr_content = ?")
-                .param(content).query(PAYMENT).optional();
+        return jdbc.sql("SELECT * FROM acquirer_payments WHERE payment_method = ? AND qr_content = ?")
+                .params(PaymentMethod.QR.name(), content).query(PAYMENT).optional();
     }
 
     Optional<AcquirerPayment> lock(UUID id) {
@@ -80,13 +81,13 @@ class AcquirerPaymentRepository {
     void insertIfAbsent(AcquirerPayment payment) {
         jdbc.sql("""
                 INSERT INTO acquirer_payments
-                    (id, psp_transaction_id, merchant_id, stan, psp_timestamp, amount, currency, expires_at, qr_content,
+                    (id, psp_transaction_id, merchant_id, stan, psp_timestamp, amount, currency, expires_at, payment_method, qr_content,
                      amount_rsd, exchange_rate, exchange_source, exchange_published_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """).params(payment.id(), payment.pspTransactionId(), payment.merchantId(), payment.stan(),
                 Timestamp.from(payment.pspTimestamp()), payment.amount(), payment.currency(),
-                Timestamp.from(payment.expiresAt()), payment.qrContent(), payment.quote().amountRsd(),
+                Timestamp.from(payment.expiresAt()), payment.method().name(), payment.qrContent(), payment.quote().amountRsd(),
                 payment.quote().rate(), payment.quote().source(),
                 payment.quote().publishedAt() == null ? null : Timestamp.from(payment.quote().publishedAt())).update();
     }

@@ -5,6 +5,10 @@ import { api } from '../api'
 
 export default function PayPage() {
     const { transactionId } = useParams()
+    return <Checkout key={transactionId} transactionId={transactionId} />
+}
+
+function Checkout({ transactionId }) {
     const [data, setData] = useState(null)
     const [error, setError] = useState('')
     const [selected, setSelected] = useState('')
@@ -27,10 +31,12 @@ export default function PayPage() {
         return <div className="card"><p>Loading...</p></div>
     }
 
-    const chosen = data.methods.find((m) => m.code === selected)
+    const startedMethod = data.startedMethod
+    const methodCode = startedMethod?.code ?? selected
+    const chosen = data.methods.find((m) => m.code === methodCode)
 
     async function startPayment() {
-        if (selected !== 'QR' && selected !== 'CARD') {
+        if (methodCode !== 'QR' && methodCode !== 'CARD') {
             setConfirmed(true)
             return
         }
@@ -39,25 +45,33 @@ export default function PayPage() {
         try {
             const result = await api(`/public/payments/${transactionId}/method`, {
                 method: 'POST',
-                body: { method: selected },
+                body: { method: methodCode },
                 auth: false,
             })
             window.location.assign(result.paymentUrl)
         } catch (err) {
             setStartError(err.message)
-            setStarting(false)
+            try {
+                setData(await api(`/public/payments/${transactionId}`, { auth: false }))
+            } catch {
+                // Keep the original checkout error if the latest state is unavailable.
+            } finally {
+                setStarting(false)
+            }
         }
     }
 
     return (
         <div className="card pay-card">
-            <h1>Select a Payment Method</h1>
+            <h1>{startedMethod ? 'Resume Payment' : 'Select a Payment Method'}</h1>
             <p className="hint">Merchant: <strong>{data.merchantName}</strong></p>
             <p className="amount">{Number(data.amount).toFixed(2)} {data.currency}</p>
 
-            {data.methods.length === 0 && <p className="error">The merchant has no available payment methods.</p>}
+            {!startedMethod && data.methods.length === 0 && <p className="error">The merchant has no available payment methods.</p>}
 
-            <div className="methods">
+            {startedMethod ? (
+                <p>Payment method <strong>{startedMethod.name}</strong></p>
+            ) : <div className="methods">
                 {data.methods.map((m) => (
                     <label key={m.code} className={selected === m.code ? 'method selected' : 'method'}>
                         <input type="radio" name="method" value={m.code}
@@ -66,10 +80,10 @@ export default function PayPage() {
                         {m.name}
                     </label>
                 ))}
-            </div>
+            </div>}
 
-            <button disabled={!selected || starting} onClick={startPayment}>
-                {starting ? 'Opening bank…' : 'Continue'}
+            <button disabled={!methodCode || starting} onClick={startPayment}>
+                {starting ? 'Opening bank…' : startedMethod ? 'Resume Payment' : 'Continue'}
             </button>
             {startError && <p className="error" role="alert">{startError}</p>}
 

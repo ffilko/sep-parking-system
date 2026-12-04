@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -48,7 +49,7 @@ class QrPaymentPageController {
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> page(@PathVariable UUID id) {
         var payment = service.get(id);
-        if (payment.qrContent() == null) {
+        if (payment.method() == PaymentMethod.CARD) {
             return cardPage.show(payment);
         }
         String returnUrl = UriComponentsBuilder.fromUri(pspReturnBase)
@@ -73,11 +74,21 @@ class QrPaymentPageController {
     private String qrArea(AcquirerPayment payment, IpsQrPayload payload) {
         String image = Base64.getEncoder().encodeToString(generator.png(payload));
         return """
-                <div class="qr-area">
+                <div class="qr-area" data-status-url="/pay/%s/qr-status">
                   <img src="data:image/png;base64,%s" width="360" height="360" alt="IPS QR kod za uplatu">
                   <p>Zahtev važi do <time datetime="%s">%s</time></p>
                 </div>
-                """.formatted(image, payment.expiresAt(), DEADLINE.format(payment.expiresAt()));
+                <script defer src="/qr-checkout-status.js"></script>
+                """.formatted(payment.id(), image, payment.expiresAt(), DEADLINE.format(payment.expiresAt()));
+    }
+
+    @GetMapping(value = "/pay/{id}/qr-status", produces = MediaType.TEXT_PLAIN_VALUE)
+    ResponseEntity<String> qrStatus(@PathVariable UUID id) {
+        var payment = service.get(id);
+        if (payment.method() != PaymentMethod.QR) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "QR payment not found");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.status(payment).status());
     }
 
     private ResponseEntity<String> html(PaymentView view, String recipient, String amount, String returnUrl, String qrArea) {
