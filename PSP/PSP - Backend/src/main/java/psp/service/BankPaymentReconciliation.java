@@ -61,6 +61,16 @@ public class BankPaymentReconciliation {
         }
     }
 
+    void refreshForReturn(UUID id, UUID bankId) {
+        try {
+            var poll = new Poll(bankId, null);
+            PaymentResponse response = bank.status(bankId);
+            transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
+        } catch (RuntimeException exception) {
+            log.warn("Bank status unavailable during QR return for {} ({})", id, exception.getClass().getSimpleName());
+        }
+    }
+
     private Poll claimPoll(UUID id) {
         var payment = lock(id);
         Instant now = Instant.now();
