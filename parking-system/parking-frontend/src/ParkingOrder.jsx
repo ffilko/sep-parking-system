@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { fetchParkingPrice } from './parkingPrice.js'
 
 const statusLabels = {
@@ -167,12 +167,10 @@ export default function ParkingOrder({ zones, numberFormat }) {
 
 export function ParkingOrderDetails({ numberFormat }) {
   const { orderId } = useParams()
-  const [searchParams] = useSearchParams()
-  return <OrderDetails key={orderId} orderId={orderId} numberFormat={numberFormat}
-    returnedFromQr={['qr', 'card'].includes(searchParams.get('fromPayment'))} />
+  return <OrderDetails key={orderId} orderId={orderId} numberFormat={numberFormat} />
 }
 
-function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
+function OrderDetails({ orderId, numberFormat }) {
   const { token, onUnauthorized } = useOutletContext()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -185,7 +183,7 @@ function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
     let refreshTimer
 
     function refresh() {
-      if (returnedFromQr && !controller.signal.aborted && Date.now() < refreshUntil) {
+      if (!controller.signal.aborted && Date.now() < refreshUntil) {
         refreshTimer = setTimeout(loadOrder, 3000)
       }
     }
@@ -228,7 +226,7 @@ function OrderDetails({ orderId, numberFormat, returnedFromQr }) {
       controller.abort()
       clearTimeout(refreshTimer)
     }
-  }, [orderId, token, onUnauthorized, revision, returnedFromQr])
+  }, [orderId, token, onUnauthorized, revision])
 
   function checkStatus() {
     setLoading(true)
