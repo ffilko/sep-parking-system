@@ -10,6 +10,7 @@ import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
 import psp.model.Client;
 import psp.model.ClientPaymentMethod;
+import psp.model.PaymentMethod;
 import psp.model.Transaction;
 import psp.model.TransactionStatus;
 import psp.repository.ClientPaymentMethodRepository;
@@ -90,15 +91,19 @@ public class PaymentService {
 			throw new ApiException(HttpStatus.GONE, "Payment page has expired");
 		}
 
+		var startedMethod = hasStartedBankPayment(tx) ? pageMethod(tx.getPaymentMethod()) : null;
 		var methods = clientMethods.findByClientId(tx.getClient().getId()).stream()
 				.filter(ClientPaymentMethod::isActive)
 				.filter(c -> c.getPaymentMethod().isActive())
-				.map(c -> new PaymentPageResponse.Method(
-						c.getPaymentMethod().getCode(), c.getPaymentMethod().getName()))
+				.map(c -> pageMethod(c.getPaymentMethod()))
 				.toList();
 
 		return new PaymentPageResponse(tx.getId(), tx.getClient().getName(), tx.getAmount(),
-				tx.getCurrency(), tx.getExpiresAt(), methods);
+				tx.getCurrency(), tx.getExpiresAt(), methods, startedMethod);
+	}
+
+	private PaymentPageResponse.Method pageMethod(PaymentMethod method) {
+		return new PaymentPageResponse.Method(method.getCode(), method.getName());
 	}
 
 	private Client authenticate(String merchantId, String apiKey) {
