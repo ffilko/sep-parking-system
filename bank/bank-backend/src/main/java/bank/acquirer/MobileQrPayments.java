@@ -40,7 +40,7 @@ class MobileQrPayments {
     }
 
     @Transactional
-    public QrPaymentResult confirm(UUID id, String content, UUID accountId) {
+    public PaymentResult confirm(UUID id, String content, UUID accountId) {
         IpsQrPayload payload = decode(content);
         var payment = payments.lock(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment request not found"));
@@ -58,12 +58,12 @@ class MobileQrPayments {
         return funds.reserve(payment, accountId, payload.amountRsd());
     }
 
-    QrPaymentResult result(UUID id, UUID accountId) {
+    PaymentResult result(UUID id, UUID accountId) {
         return forAccount(payments.findResult(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment result not found")), accountId);
     }
 
-    private QrPaymentResult forAccount(QrPaymentResult result, UUID accountId) {
+    private PaymentResult forAccount(PaymentResult result, UUID accountId) {
         if (!accountId.equals(result.accountId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment result not found");
         }

@@ -96,7 +96,7 @@ class BankPaymentStartServiceTest {
         var redirect = service.start(id, "CARD");
 
         assertEquals(TransactionStatus.ERROR, payment.getStatus());
-        assertEquals(URI.create(PARKING + "/" + orderId + "?fromPayment=card"), redirect.paymentUrl());
+        assertEquals(URI.create(PARKING + "/" + orderId), redirect.paymentUrl());
     }
 
     @Test

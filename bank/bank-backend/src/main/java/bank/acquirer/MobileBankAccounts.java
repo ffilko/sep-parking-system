@@ -1,8 +1,6 @@
 package bank.acquirer;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -23,31 +21,27 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 @Service
-class MobileBankAccounts implements ApplicationRunner {
+class MobileBankAccounts {
 
     private final JdbcClient jdbc;
     private final Clock clock;
-    private final PaymentCards cards;
     private final String firstPassword;
     private final String secondPassword;
     private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
     private final SecureRandom random = new SecureRandom();
 
-    MobileBankAccounts(JdbcClient jdbc, Clock clock, PaymentCards cards,
+    MobileBankAccounts(JdbcClient jdbc, Clock clock,
                        @Value("${bank.demo.first-password:}") String firstPassword,
                        @Value("${bank.demo.second-password:}") String secondPassword) {
         this.jdbc = jdbc;
         this.clock = clock;
-        this.cards = cards;
         this.firstPassword = firstPassword;
         this.secondPassword = secondPassword;
     }
 
-    @Override
-    public void run(ApplicationArguments args) {
+    void addDemoAccounts() {
         addDemoAccount("kupac1", firstPassword, "5000.00");
         addDemoAccount("kupac2", secondPassword, "50.00");
-        cards.addDemoCards();
     }
 
     private void addDemoAccount(String username, String password, String balance) {

@@ -155,7 +155,7 @@ class CardPaymentsDatabaseTest {
         var card = newCard("1000.00");
         UUID payment = newPayment("100.00", null, 600);
 
-        Callable<QrPaymentResult> click = () -> cardPayments.authorize(payment, card.form());
+        Callable<PaymentResult> click = () -> cardPayments.authorize(payment, card.form());
         var results = submitTogether(card.accountId(), Collections.nCopies(8, click));
 
         assertEquals(1, results.stream().distinct().count());
@@ -165,7 +165,7 @@ class CardPaymentsDatabaseTest {
     @Test
     void parallelPaymentsCannotSpendTheSameMoneyTwice() throws Exception {
         var card = newCard("100.00");
-        List<Callable<QrPaymentResult>> attempts = new ArrayList<>();
+        List<Callable<PaymentResult>> attempts = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             UUID payment = newPayment("80.00", null, 600);
             attempts.add(() -> cardPayments.authorize(payment, card.form()));
@@ -182,7 +182,7 @@ class CardPaymentsDatabaseTest {
     void cardAndQrPaymentsCannotSpendTheSameMoneyTwice() throws Exception {
         var card = newCard("100.00");
         var qr = context.getBean(MobileQrPayments.class);
-        List<Callable<QrPaymentResult>> attempts = new ArrayList<>();
+        List<Callable<PaymentResult>> attempts = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             UUID cardPayment = newPayment("80.00", null, 600);
             attempts.add(() -> cardPayments.authorize(cardPayment, card.form()));
@@ -216,7 +216,7 @@ class CardPaymentsDatabaseTest {
     void aPaymentThatExpiresWhileWaitingForTheAccountIsNotCharged() {
         var card = newCard("100.00");
         UUID payment = newPayment("10.00", null, 5);
-        Callable<QrPaymentResult> attempt = () -> cardPayments.authorize(payment, card.form());
+        Callable<PaymentResult> attempt = () -> cardPayments.authorize(payment, card.form());
 
         var failure = assertThrows(ExecutionException.class, () -> submitTogether(card.accountId(), List.of(attempt),
                 () -> assertDoesNotThrow(() -> Thread.sleep(5_000))));
@@ -355,13 +355,13 @@ class CardPaymentsDatabaseTest {
         }
     }
 
-    private static List<QrPaymentResult> submitTogether(UUID account, List<Callable<QrPaymentResult>> attempts)
+    private static List<PaymentResult> submitTogether(UUID account, List<Callable<PaymentResult>> attempts)
             throws Exception {
         return submitTogether(account, attempts, () -> {});
     }
 
     // Holds the account row until every attempt is waiting in its transaction, so that they truly overlap.
-    private static List<QrPaymentResult> submitTogether(UUID account, List<Callable<QrPaymentResult>> attempts,
+    private static List<PaymentResult> submitTogether(UUID account, List<Callable<PaymentResult>> attempts,
                                                         Runnable beforeRelease) throws Exception {
         var holder = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         try (var pool = Executors.newFixedThreadPool(attempts.size() + 1)) {
@@ -374,7 +374,7 @@ class CardPaymentsDatabaseTest {
                 beforeRelease.run();
                 return futures;
             });
-            var results = new ArrayList<QrPaymentResult>();
+            var results = new ArrayList<PaymentResult>();
             for (var attempt : started) {
                 results.add(attempt.get(30, TimeUnit.SECONDS));
             }

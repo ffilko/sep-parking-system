@@ -26,7 +26,7 @@ class CardPayments {
 
     // One attempt per payment: the first well formed submission decides, later ones get that decision.
     @Transactional
-    public QrPaymentResult authorize(UUID paymentId, CardForm form) {
+    public PaymentResult authorize(UUID paymentId, CardForm form) {
         var payment = payments.lock(paymentId).filter(found -> found.method() == PaymentMethod.CARD).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Card payment not found"));
         var previous = payments.findResult(paymentId);

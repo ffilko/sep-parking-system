@@ -55,7 +55,7 @@ class MobileBankController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);
     }
 
-    private Result result(QrPaymentResult outcome) {
+    private Result result(PaymentResult outcome) {
         return new Result(outcome.status(), outcome.globalTransactionId(), outcome.decidedAt());
     }
 

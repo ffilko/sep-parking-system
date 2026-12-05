@@ -74,7 +74,7 @@ class ExchangeRates {
     private static BigDecimal rsdAmount(BigDecimal amount) {
         BigDecimal rounded = amount.setScale(2, RoundingMode.HALF_UP);
         if (rounded.signum() <= 0 || rounded.compareTo(MAX_RSD) > 0) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Amount is outside the IPS QR range");
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Amount is outside the bank payment range");
         }
         return rounded;
     }

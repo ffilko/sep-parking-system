@@ -98,7 +98,6 @@ public class BankPaymentStartService {
         }
         return UriComponentsBuilder.fromUri(parkingOrderBase)
                 .pathSegment(payment.getMerchantOrderId())
-                .queryParam("fromPayment", payment.getPaymentMethod().getCode().toLowerCase(Locale.ROOT))
                 .build().toUri();
     }
 
