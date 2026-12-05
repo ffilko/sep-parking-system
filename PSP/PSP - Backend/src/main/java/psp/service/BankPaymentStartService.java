@@ -58,8 +58,7 @@ public class BankPaymentStartService {
         UUID pendingBankId = transaction.execute(status -> {
             var payment = findReturnPayment(id);
             var client = payment.getClient();
-            if ("QR".equals(payment.getPaymentMethod().getCode())
-                    && payment.getStatus() == TransactionStatus.IN_PROGRESS
+            if (payment.getStatus() == TransactionStatus.IN_PROGRESS
                     && (client.getSuccessUrl() != null || client.getFailedUrl() != null)) {
                 return payment.getBankPaymentId();
             }
@@ -86,18 +85,16 @@ public class BankPaymentStartService {
     }
 
     private URI returnLocation(Transaction payment) {
-        if ("QR".equals(payment.getPaymentMethod().getCode())) {
-            var client = payment.getClient();
-            String configured = switch (payment.getStatus()) {
-                case SUCCESS -> client.getSuccessUrl();
-                case FAILED, EXPIRED -> client.getFailedUrl();
-                case ERROR -> client.getErrorUrl();
-                case CREATED, IN_PROGRESS -> null;
-            };
-            URI destination = configuredReturn(configured, payment.getMerchantOrderId());
-            if (destination != null) {
-                return destination;
-            }
+        var client = payment.getClient();
+        String configured = switch (payment.getStatus()) {
+            case SUCCESS -> client.getSuccessUrl();
+            case FAILED, EXPIRED -> client.getFailedUrl();
+            case ERROR -> client.getErrorUrl();
+            case CREATED, IN_PROGRESS -> null;
+        };
+        URI destination = configuredReturn(configured, payment.getMerchantOrderId());
+        if (destination != null) {
+            return destination;
         }
         return UriComponentsBuilder.fromUri(parkingOrderBase)
                 .pathSegment(payment.getMerchantOrderId())
@@ -133,8 +130,8 @@ public class BankPaymentStartService {
         try {
             response = bank.create(checkout.request());
         } catch (ApiException exception) {
-            if ("QR".equals(method) && exception.getStatus() == HttpStatus.UNPROCESSABLE_CONTENT) {
-                CheckoutRedirect redirect = transaction.execute(status -> rejectQrStart(id));
+            if (exception.getStatus() == HttpStatus.UNPROCESSABLE_CONTENT) {
+                CheckoutRedirect redirect = transaction.execute(status -> rejectStart(id));
                 if (redirect != null) {
                     return redirect;
                 }
@@ -144,17 +141,14 @@ public class BankPaymentStartService {
         return transaction.execute(status -> saveResponse(id, response));
     }
 
-    private CheckoutRedirect rejectQrStart(UUID id) {
+    // The bank can never accept this request, so waiting for the deadline would only keep the buyer locked.
+    private CheckoutRedirect rejectStart(UUID id) {
         Transaction payment = lock(id);
         if (payment.getStatus() != TransactionStatus.IN_PROGRESS || payment.getBankPaymentId() != null) {
             return null;
         }
-        URI destination = configuredReturn(payment.getClient().getErrorUrl(), payment.getMerchantOrderId());
-        if (destination == null) {
-            return null;
-        }
         payment.recordBankResult(TransactionStatus.ERROR, null, null, Instant.now());
-        return new CheckoutRedirect(destination, payment.getExpiresAt());
+        return new CheckoutRedirect(returnLocation(payment), payment.getExpiresAt());
     }
 
     private Checkout prepare(UUID id, String method) {

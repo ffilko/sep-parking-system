@@ -67,7 +67,7 @@ public class BankPaymentReconciliation {
             PaymentResponse response = bank.status(bankId);
             transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
         } catch (RuntimeException exception) {
-            log.warn("Bank status unavailable during QR return for {} ({})", id, exception.getClass().getSimpleName());
+            log.warn("Bank status unavailable during parking return for {} ({})", id, exception.getClass().getSimpleName());
         }
     }
 
