@@ -1,0 +1,100 @@
+package psp.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import psp.common.ApiException;
+import psp.controller.BankNotificationController;
+import psp.integration.acquirer.AcquirerClient;
+import psp.integration.acquirer.AcquirerClient.PaymentResponse;
+import psp.integration.parking.ParkingCallbackClient;
+import psp.model.Client;
+import psp.model.Transaction;
+import psp.model.TransactionStatus;
+import psp.repository.TransactionRepository;
+import psp.security.CryptoService;
+
+import java.math.BigDecimal;
+import java.net.URI;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class BankReportTest {
+
+    private final TransactionRepository transactions = mock(TransactionRepository.class);
+    private final AcquirerClient bank = mock(AcquirerClient.class);
+    private final BankPaymentReconciliation reconciliation = new BankPaymentReconciliation(transactions, bank,
+            mock(ParkingCallbackClient.class), mock(CryptoService.class), mock(PlatformTransactionManager.class));
+
+    private final UUID id = UUID.randomUUID();
+    private final UUID bankPaymentId = UUID.randomUUID();
+    private final Instant expiresAt = Instant.now().plusSeconds(900).truncatedTo(ChronoUnit.MICROS);
+    private Transaction payment;
+
+    @BeforeEach
+    void startedPayment() {
+        payment = new Transaction(mock(Client.class), "order", Instant.now(), new BigDecimal("45.00"), "RSD",
+                expiresAt);
+        payment.setId(id);
+        payment.startBankPayment("bank-merchant", "123456", Instant.now());
+        payment.setStatus(TransactionStatus.IN_PROGRESS);
+        payment.attachBankPayment(bankPaymentId, "https://bank.test/pay/1", new BigDecimal("45.00"));
+        when(transactions.findForPaymentStart(id)).thenReturn(Optional.of(payment));
+    }
+
+    @Test
+    void aReportedSuccessFinishesThePaymentAndSchedulesTheParkingCallback() {
+        reconciliation.applyBankReport(report(id, "123456", "45.00"));
+
+        assertEquals(TransactionStatus.SUCCESS, payment.getStatus());
+        assertNotNull(payment.getCallbackAfter());
+    }
+
+    @Test
+    void aReportThatDoesNotMatchChangesNothing() {
+        assertStatus(HttpStatus.CONFLICT, report(id, "654321", "45.00"));
+        assertStatus(HttpStatus.CONFLICT, report(id, "123456", "1.00"));
+
+        assertEquals(TransactionStatus.IN_PROGRESS, payment.getStatus());
+        assertNull(payment.getCallbackAfter());
+    }
+
+    @Test
+    void aReportForAnUnknownPaymentIsRejected() {
+        assertStatus(HttpStatus.NOT_FOUND, report(UUID.randomUUID(), "123456", "45.00"));
+    }
+
+    @Test
+    void aReportWithoutTheBankKeyIsNotRead() {
+        var untouched = mock(BankPaymentReconciliation.class);
+        var controller = new BankNotificationController(bank, untouched, mock(AuditService.class));
+
+        var error = assertThrows(ApiException.class,
+                () -> controller.paymentStatus("wrong", report(id, "123456", "45.00")));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, error.getStatus());
+        verifyNoInteractions(untouched);
+    }
+
+    private void assertStatus(HttpStatus expected, PaymentResponse report) {
+        assertEquals(expected, assertThrows(ApiException.class, () -> reconciliation.applyBankReport(report))
+                .getStatus());
+    }
+
+    private PaymentResponse report(UUID transactionId, String stan, String amount) {
+        return new PaymentResponse(bankPaymentId, URI.create("https://bank.test/pay/1"), expiresAt, "SUCCESS",
+                new BigDecimal(amount), new BigDecimal("45.00"), "RSD", transactionId, stan,
+                UUID.randomUUID(), Instant.now());
+    }
+}

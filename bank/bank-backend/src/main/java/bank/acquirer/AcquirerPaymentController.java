@@ -12,13 +12,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.util.UriComponentsBuilder;
 
-import java.math.BigDecimal;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Instant;
 import java.util.UUID;
 
 @RestController
@@ -34,15 +30,15 @@ class AcquirerPaymentController {
     }
 
     @PostMapping
-    ResponseEntity<PaymentResponse> create(@RequestHeader(value = "X-Acquirer-Api-Key", required = false) String key,
-                                           @Valid @RequestBody CreatePaymentRequest request) {
+    ResponseEntity<PaymentStatusReport> create(@RequestHeader(value = "X-Acquirer-Api-Key", required = false) String key,
+                                               @Valid @RequestBody CreatePaymentRequest request) {
         authenticate(key);
         return response(service.create(request));
     }
 
     @GetMapping("/{id}")
-    ResponseEntity<PaymentResponse> get(@RequestHeader(value = "X-Acquirer-Api-Key", required = false) String key,
-                                        @PathVariable UUID id) {
+    ResponseEntity<PaymentStatusReport> get(@RequestHeader(value = "X-Acquirer-Api-Key", required = false) String key,
+                                            @PathVariable UUID id) {
         authenticate(key);
         return response(service.get(id));
     }
@@ -54,19 +50,8 @@ class AcquirerPaymentController {
         }
     }
 
-    private ResponseEntity<PaymentResponse> response(AcquirerPayment payment) {
-        URI url = UriComponentsBuilder.fromUri(properties.publicBaseUrl())
-                .pathSegment("pay", payment.id().toString()).build().toUri();
-        var snapshot = service.status(payment);
-        var result = snapshot.result();
+    private ResponseEntity<PaymentStatusReport> response(AcquirerPayment payment) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new PaymentResponse(payment.id(), url, payment.expiresAt(), snapshot.status(),
-                        payment.quote().amountRsd(), payment.amount(), payment.currency(),
-                        payment.pspTransactionId(), payment.stan(),
-                        result == null ? null : result.globalTransactionId(), result == null ? null : result.decidedAt()));
+                .body(PaymentStatusReport.of(payment, service.status(payment), properties.publicBaseUrl()));
     }
-
-    record PaymentResponse(UUID paymentId, URI paymentUrl, Instant expiresAt, String status, BigDecimal amountRsd,
-                           BigDecimal originalAmount, String originalCurrency,
-                           UUID pspTransactionId, String stan, UUID globalTransactionId, Instant acquirerTimestamp) {}
 }

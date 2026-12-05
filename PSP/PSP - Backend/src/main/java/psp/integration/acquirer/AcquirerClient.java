@@ -13,11 +13,13 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -64,6 +66,12 @@ public class AcquirerClient {
         var factory = new JdkClientHttpRequestFactory(http.build());
         factory.setReadTimeout(Duration.ofSeconds(5));
         client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+    }
+
+    // Only the bank and the PSP know this key, so it also proves that a report came from the bank.
+    public boolean isBankKey(String key) {
+        return client != null && key != null
+                && MessageDigest.isEqual(apiKey.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8));
     }
 
     public String merchantIdFor(String clientMerchantId) {

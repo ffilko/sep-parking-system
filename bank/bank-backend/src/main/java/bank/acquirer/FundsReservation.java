@@ -1,6 +1,7 @@
 package bank.acquirer;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -20,9 +21,12 @@ class FundsReservation {
     private final JdbcClient jdbc;
     private final Clock clock;
 
-    FundsReservation(JdbcClient jdbc, Clock clock) {
+    private final ApplicationEventPublisher events;
+
+    FundsReservation(JdbcClient jdbc, Clock clock, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.events = events;
     }
 
     /**
@@ -51,6 +55,9 @@ class FundsReservation {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """).params(payment.id(), accountId, result.globalTransactionId(), result.status(),
                 Timestamp.from(now), amount).update();
+        events.publishEvent(new Decided(payment.id()));
         return result;
     }
+
+    record Decided(UUID paymentId) {}
 }
