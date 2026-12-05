@@ -30,7 +30,7 @@ class FundsReservation {
      * The caller holds the payment row lock, so it must already be inside a transaction.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public QrPaymentResult reserve(AcquirerPayment payment, UUID accountId, BigDecimal amount) {
+    public PaymentResult reserve(AcquirerPayment payment, UUID accountId, BigDecimal amount) {
         if (accountId != null) {
             jdbc.sql("SELECT id FROM bank_accounts WHERE id = ? FOR UPDATE")
                     .param(accountId).query(UUID.class).single();
@@ -44,9 +44,9 @@ class FundsReservation {
                 UPDATE bank_accounts SET available_rsd = available_rsd - ?
                 WHERE id = ? AND available_rsd >= ?
                 """).params(amount, accountId, amount).update() == 1;
-        var result = new QrPaymentResult(accountId, UUID.randomUUID(), reserved ? "SUCCESS" : "FAILED", now);
+        var result = new PaymentResult(accountId, UUID.randomUUID(), reserved ? "SUCCESS" : "FAILED", now);
         jdbc.sql("""
-                INSERT INTO qr_payment_results
+                INSERT INTO payment_results
                     (payment_id, account_id, global_transaction_id, result, decided_at, amount_rsd)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """).params(payment.id(), accountId, result.globalTransactionId(), result.status(),

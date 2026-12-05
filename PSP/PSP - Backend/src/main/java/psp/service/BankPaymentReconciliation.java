@@ -42,7 +42,7 @@ public class BankPaymentReconciliation {
         transaction = new TransactionTemplate(manager);
     }
 
-    @Scheduled(fixedDelayString = "${psp.qr.poll-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${psp.bank.poll-delay-ms:5000}")
     public void pollBank() {
         if (!bank.configured()) {
             return;
@@ -67,7 +67,7 @@ public class BankPaymentReconciliation {
             PaymentResponse response = bank.status(bankId);
             transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
         } catch (RuntimeException exception) {
-            log.warn("Bank status unavailable during QR return for {} ({})", id, exception.getClass().getSimpleName());
+            log.warn("Bank status unavailable during parking return for {} ({})", id, exception.getClass().getSimpleName());
         }
     }
 
@@ -129,7 +129,7 @@ public class BankPaymentReconciliation {
         }
     }
 
-    @Scheduled(fixedDelayString = "${psp.qr.callback-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${psp.bank.callback-delay-ms:5000}")
     public void notifyParking() {
         if (!parking.configured()) {
             return;

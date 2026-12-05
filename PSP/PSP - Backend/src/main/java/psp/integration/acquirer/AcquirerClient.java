@@ -71,7 +71,7 @@ public class AcquirerClient {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Bank is not configured");
         }
         if (!pspMerchantId.equals(clientMerchantId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Merchant has no bank account configured for QR");
+            throw new ApiException(HttpStatus.FORBIDDEN, "Merchant has no bank account configured");
         }
         return merchantId;
     }

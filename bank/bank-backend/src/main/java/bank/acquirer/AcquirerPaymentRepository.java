@@ -61,9 +61,9 @@ class AcquirerPaymentRepository {
                 .param(id).query(PAYMENT).optional();
     }
 
-    Optional<QrPaymentResult> findResult(UUID id) {
-        return jdbc.sql("SELECT * FROM qr_payment_results WHERE payment_id = ?")
-                .param(id).query((row, index) -> new QrPaymentResult(row.getObject("account_id", UUID.class),
+    Optional<PaymentResult> findResult(UUID id) {
+        return jdbc.sql("SELECT * FROM payment_results WHERE payment_id = ?")
+                .param(id).query((row, index) -> new PaymentResult(row.getObject("account_id", UUID.class),
                         row.getObject("global_transaction_id", UUID.class), row.getString("result"),
                         row.getTimestamp("decided_at").toInstant())).optional();
     }

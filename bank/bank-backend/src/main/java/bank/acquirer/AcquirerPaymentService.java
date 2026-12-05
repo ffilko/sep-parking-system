@@ -100,7 +100,7 @@ class AcquirerPaymentService {
                 .orElseGet(() -> new StatusSnapshot(expired ? "EXPIRED" : "PENDING", null));
     }
 
-    record StatusSnapshot(String status, QrPaymentResult result) {}
+    record StatusSnapshot(String status, PaymentResult result) {}
 
     private AcquirerPayment matching(AcquirerPayment payment, CreatePaymentRequest request, PaymentMethod method,
                                       Instant timestamp, Instant expiresAt) {

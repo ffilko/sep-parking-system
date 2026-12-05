@@ -1,6 +1,5 @@
 package bank.acquirer;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.HtmlUtils;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.Clock;
@@ -35,18 +33,18 @@ class CardPaymentPage {
     private final CardPayments cardPayments;
     private final AcquirerProperties properties;
     private final Clock clock;
-    private final URI pspReturnBase;
+    private final PspReturnLink returnLink;
 
     CardPaymentPage(AcquirerPaymentService service, CardPayments cardPayments, AcquirerProperties properties,
-                    Clock clock, @Value("${bank.psp-return-base-url}") URI pspReturnBase) {
+                    Clock clock, PspReturnLink returnLink) {
         this.service = service;
         this.cardPayments = cardPayments;
         this.properties = properties;
         this.clock = clock;
-        this.pspReturnBase = pspReturnBase;
+        this.returnLink = returnLink;
     }
 
-    // GET /pay/{id} is shared with QR payments and arrives here through QrPaymentPageController.
+    // GET /pay/{id} arrives here through PaymentPageController.
     ResponseEntity<String> show(AcquirerPayment payment) {
         return render(payment, Map.of(), HttpStatus.OK);
     }
@@ -92,9 +90,6 @@ class CardPaymentPage {
                 + money(payment.amount().toPlainString()) + " " + HtmlUtils.htmlEscape(payment.currency())
                 + "</dd></div>";
         String formArea = view.style().equals("pending") ? form(payment, errors, amount) : "";
-        String returnUrl = UriComponentsBuilder.fromUri(pspReturnBase)
-                .pathSegment("api", "public", "payments", payment.pspTransactionId().toString(), "parking-return")
-                .build().toUriString();
 
         return ResponseEntity.status(view.httpStatus()).cacheControl(CacheControl.noStore())
                 .header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
@@ -105,7 +100,7 @@ class CardPaymentPage {
                         <html lang="sr-Latn"><head><meta charset="UTF-8">
                         <meta name="viewport" content="width=device-width, initial-scale=1">
                         <title>%s · Parking banka</title>
-                        <link rel="stylesheet" href="/qr-checkout.css">
+                        <link rel="stylesheet" href="/checkout.css">
                         <link rel="stylesheet" href="/card-checkout.css"></head>
                         <body>
                           <header class="site-header"><div class="site-header-inner">
@@ -126,7 +121,7 @@ class CardPaymentPage {
                         </body></html>
                         """.formatted(view.title(), view.style(), mark, view.title(), view.description(),
                         HtmlUtils.htmlEscape(properties.recipient()), amount, original, formArea,
-                        HtmlUtils.htmlEscape(returnUrl)));
+                        HtmlUtils.htmlEscape(returnLink.to(payment))));
     }
 
     // The amount is only text on the page; the bank always charges the stored one.
