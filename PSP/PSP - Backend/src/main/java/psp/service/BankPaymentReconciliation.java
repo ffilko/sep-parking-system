@@ -3,10 +3,12 @@ package psp.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import psp.common.ApiException;
 import psp.integration.acquirer.AcquirerClient;
 import psp.integration.acquirer.AcquirerClient.PaymentRequest;
 import psp.integration.acquirer.AcquirerClient.PaymentResponse;
@@ -68,6 +70,27 @@ public class BankPaymentReconciliation {
             transaction.executeWithoutResult(status -> applyBankResult(id, poll, response));
         } catch (RuntimeException exception) {
             log.warn("Bank status unavailable during parking return for {} ({})", id, exception.getClass().getSimpleName());
+        }
+    }
+
+    // The bank reported a decision on its own; it passes the same checks as an answer to a poll.
+    public void applyBankReport(PaymentResponse report) {
+        UUID id = report.pspTransactionId();
+        if (id == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Bank report has no transaction");
+        }
+        try {
+            transaction.executeWithoutResult(status -> {
+                var payment = transactions.findForPaymentStart(id).filter(found -> found.getBankStan() != null)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Bank payment does not exist"));
+                // Until the PSP has stored the bank's first answer, only polling may complete the transaction.
+                if (payment.getBankPaymentId() == null) {
+                    throw new ApiException(HttpStatus.CONFLICT, "Bank payment is not yet confirmed");
+                }
+                applyBankResult(id, new Poll(payment.getBankPaymentId(), null), report);
+            });
+        } catch (IllegalStateException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "Bank report does not match the transaction");
         }
     }
 

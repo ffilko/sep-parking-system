@@ -10,10 +10,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -40,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 
 // Runs only against a throwaway PostgreSQL database named in BANK_TEST_DB_URL, because it writes test data.
 @EnabledIfEnvironmentVariable(named = "BANK_TEST_DB_URL", matches = ".+")
@@ -81,6 +85,28 @@ class CardPaymentsDatabaseTest {
         if (context != null) {
             context.close();
         }
+    }
+
+    @Test
+    void reportsTheDecisionToThePspAndSurvivesAFailingPsp() {
+        UUID payment = newPayment("10.00", null, 600);
+        var decision = cardPayments.authorize(payment, newCard("100.00").form());
+        var builder = RestClient.builder();
+        var psp = MockRestServiceServer.bindTo(builder).build();
+        psp.expect(request -> {
+                    assertEquals(URI.create("https://psp.test/report"), request.getURI());
+                    assertEquals("test", request.getHeaders().getFirst("X-Acquirer-Api-Key"));
+                    String body = ((MockClientHttpRequest) request).getBodyAsString();
+                    assertTrue(body.contains("\"status\":\"SUCCESS\""), body);
+                    assertTrue(body.contains(decision.globalTransactionId().toString()), body);
+                    assertTrue(body.contains("\"stan\"") && body.contains("\"acquirerTimestamp\""), body);
+                })
+                .andRespond(withServerError());
+
+        new PspNotifier(context.getBean(AcquirerPaymentService.class), context.getBean(AcquirerProperties.class),
+                "https://psp.test/report", builder.build()).report(payment);
+
+        psp.verify();
     }
 
     @Test
