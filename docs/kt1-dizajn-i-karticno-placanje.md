@@ -1,10 +1,10 @@
 # KT1: dizajn sistema, dijagram sekvenci i model podataka
 
-Dokument opisuje ono što je trenutno u kodu, sa naglaskom na plaćanje platnom karticom.
+Dijagram arhitekture prikazuje kako PSP povezuje parking sa bankom, PayPal-om i provajderom za plaćanje kriptovalutom. Dijagrami sekvenci pokrivaju pripremu kupovine, četiri načina plaćanja, upravljanje PSP-om i postupanje nakon plaćanja.
 
 ## 1. Dizajn sistema
 
-Tri nezavisna sistema, svaki sa svojom bazom. Nijedan ne čita tuđu bazu: razgovaraju samo preko HTTPS API-ja.
+Parking, PSP i banka imaju odvojene baze. Podatke razmenjuju preko API-ja, bez direktnog pristupa tuđim bazama. Za lokalnu integraciju parking frontend očekuje parking API na `https://localhost:8444`. Parking backend u podrazumevanoj konfiguraciji koristi HTTP `8080`, pa se HTTPS i port `8444` podešavaju spolja. PSP i banka imaju podešene HTTPS portove `8443` i `8445`.
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
 
     subgraph Parking
         pfe[Parking frontend<br/>React, :5173]
-        pbe[Parking backend<br/>Spring Boot, :8444]
+        pbe[Parking backend<br/>Spring Boot<br/>HTTPS :8444 za integraciju]
         pdb[(parking_db)]
     end
 
@@ -29,6 +29,8 @@ flowchart LR
     end
 
     kurs[openexchangerates.org]
+    paypal[PayPal API]
+    kripto[Provajder za kripto plaćanje]
 
     kupac --> pfe
     kupac --> sfe
@@ -39,12 +41,27 @@ flowchart LR
     pbe <-->|init i callback| sbe
     sbe <-->|zahtev, ishod, provera| bbe
     bbe -->|samo za valute koje nisu RSD| kurs
+    sbe <-->|kreiranje transakcije i potvrda ishoda| paypal
+    sbe <-->|zahtev za uplatu i potvrda uplate| kripto
     pbe --- pdb
     sbe --- sdb
     bbe --- bdb
 ```
 
-Svaki poziv između sistema ima svoju tajnu u zaglavlju:
+### Načini plaćanja
+
+| Metod | Gde kupac potvrđuje plaćanje | Kako PSP dobija ishod |
+|---|---|---|
+| Platna kartica (`CARD`) | Na bankinoj stranici za unos podataka kartice. | Banka javlja ishod, a PSP može da proveri status kod banke. |
+| IPS QR (`QR`) | U mobilnoj aplikaciji banke nakon skeniranja QR koda. | Banka potvrđuje ishod preko istog API-ja koji se koristi za kartično plaćanje. |
+| PayPal (`PAYPAL`) | Na PayPal stranici na koju ga PSP preusmeri nakon kreiranja transakcije. | PSP preko PayPal API-ja potvrđuje da je naplata izvršena. |
+| Kriptovaluta (`CRYPTO`) | U kripto novčaniku, prema instrukcijama za uplatu koje PSP dobija od provajdera. | PSP evidentira ishod kada provajder potvrdi uplatu prema pravilima za izabranu valutu i mrežu. |
+
+PSP prikazuje metode dostupne za trgovca i prosleđuje zahtev odgovarajućem servisu. Dizajn za PayPal i kriptovalute povezuje identifikator provajdera sa PSP transakcijom, predviđa proveru autentičnosti obaveštenja i obradu ponovljenih poruka bez dupliranja ishoda. Parking za sve metode koristi isti API za inicijalizaciju i prima ishod preko callbacka. Povratak kupca u pregledaču služi za prikaz statusa naloga.
+
+### Autentifikacija između servisa
+
+Pozivi između parkinga, PSP-a i banke koriste sledeća zaglavlja:
 
 | Poziv | Zaglavlja |
 |---|---|
@@ -55,7 +72,11 @@ Svaki poziv između sistema ima svoju tajnu u zaglavlju:
 
 Po specifikaciji računi kupaca i prodavca su u istoj banci, pa jedan servis ima obe uloge (acquirer i issuer).
 
-## 2. Dijagram sekvenci: plaćanje karticom
+## 2. Dijagrami sekvenci
+
+Odeljci 2.1–2.4 prikazuju postojeće tokove, uz naznačene dopune pravila parkiranja. Odeljci 2.5–2.10 razrađuju PayPal, kriptovalutu, produženje, refundaciju, obaveštenja, oporavak i skaliranje. Za operacije koje još nemaju implementiran API koriste se nazivi radnji.
+
+### 2.1 Plaćanje karticom
 
 Brojevi u napomenama su stavke iz specifikacije (poglavlje „Plaćanje platnom karticom“).
 
@@ -126,13 +147,325 @@ sequenceDiagram
     opt ishod još nije stigao
         SB->>B: odmah proveri status
     end
-    SB-->>K: 303 na SUCCESS_URL, FAILED_URL ili ERROR_URL
+    SB-->>K: 303 na podešeni URL za ishod ili podrazumevanu adresu naloga
     K->>PF: stranica parking naloga
     PF->>PB: GET /api/parking-orders/reference/{referenca}
     PB-->>PF: status i sesija
 ```
 
-Povratak kupca i javljanje parkingu su nezavisni: sesija se aktivira i ako kupac zatvori karticu pregledača.
+Povratak kupca i javljanje parkingu su nezavisni. Sesija se aktivira i ako kupac zatvori karticu pregledača, pod uslovom da parking primi i prihvati callback. Klijentov `Notification URL` mora tačno da odgovara HTTPS adresi `PSP_PARKING_CALLBACK_URL`, a PSP i parking koriste istu callback tajnu. Direktno javljanje banke uključuje se podešavanjem `BANK_PSP_NOTIFICATION_URL`. Periodična provera PSP-a ostaje dostupna ako javljanje nije uključeno ili poruka ne stigne.
+
+
+### 2.2 Priprema kupovine i pregled parkiranja
+
+Postojeći tok obuhvata registraciju, prijavu, vozila, zone i cenu, kao i prikaz aktivnih i prethodnih sesija. Parking backend ponovo računa cenu pri kreiranju naloga. PSP dobija iznos sačuvan u nalogu.
+
+```mermaid
+sequenceDiagram
+    actor K as Kupac
+    participant F as Parking frontend
+    participant P as Parking backend
+
+    opt Novi korisnik
+        K->>F: Unosi podatke za registraciju
+        F->>P: POST /api/auth/register
+        P->>P: Proveri podatke i sačuvaj heš lozinke
+    end
+    F->>P: POST /api/auth/login
+    P-->>F: JWT nakon uspešne prijave
+    F->>P: GET /api/parking-zones
+    F->>P: GET /api/vehicles
+    opt Novo vozilo
+        F->>P: POST /api/vehicles
+        P->>P: Sačuvaj tablicu za prijavljenog vlasnika
+    end
+    F->>P: GET /api/parking-zones/{zoneId}/price
+    P-->>F: Cena za izabrano trajanje
+    alt Trajanje i vozilo su validni
+        F->>P: POST /api/parking-orders
+        P-->>F: Nalog i iznos za plaćanje
+        Note over F,P: Izbor metoda i aktivacija po potvrdi prate tokove 2.1 i 2.4–2.6
+    else Izbor krši pravila ili je vozilo nedostupno
+        P-->>F: Odbij zahtev i prikaži razlog
+    end
+    F->>P: GET /api/parking-sessions/active ili /history
+    P-->>F: Sesije korisnika i podaci o plaćanju
+```
+
+Kod proverava minimalno i maksimalno trajanje. Dodatna pravila iz specifikacije, kao što su satnica naplate, vremenske tarife i ograničenja produženja, primenjuju se pri obračunu i ponovo pre kreiranja naloga. Ako se cena promenila između prikaza i potvrde, kupac dobija novi obračun na potvrdu pre inicijalizacije. Nakon kreiranja naloga cena i valuta su fiksirane.
+
+### 2.3 PSP portal, pristup i metode plaćanja
+
+```mermaid
+sequenceDiagram
+    actor A as Super admin
+    actor T as Klijent PSP-a
+    participant U as PSP portal
+    participant S as PSP backend
+
+    Note over U,S: Portal koristi /api/auth/login, promenu lozinke i TOTP
+    A->>U: Prijava i potvrda TOTP koda
+    U->>S: POST /api/admin/clients
+    S->>S: Proveri ulogu, kreiraj klijenta i evidentiraj događaj
+    S-->>U: Merchant ID, API ključ, privremena lozinka i callback tajna
+    T->>U: Prijava privremenom lozinkom
+    U->>S: POST /api/auth/change-password
+    opt Potrebno TOTP podešavanje
+        U->>S: POST /api/auth/mfa/setup
+        S-->>U: QR za Authenticator aplikaciju
+        U->>S: POST /api/auth/mfa/enable sa TOTP kodom
+    end
+    U->>S: GET /api/client/payment-methods
+    T->>U: Dodavanje ili promena statusa metode
+    U->>S: POST /api/client/payment-methods ili PATCH /api/client/payment-methods/{code}/active
+    alt Ostaje najmanje jedna aktivna metoda pri deaktivaciji
+        S->>S: Sačuvaj promenu i evidentiraj je
+    else Pokušaj deaktivacije poslednje aktivne metode
+        S-->>U: Odbij deaktivaciju
+    end
+    opt Upravljanje klijentom i katalogom
+        A->>U: Pregled audita, promena statusa ili rotacija kredencijala
+        U->>S: Administratorski API
+        S->>S: Proveri ovlašćenje i zabeleži promenu
+    end
+```
+
+Klijent može da ažurira svoj profil i URL-ove kroz `/api/client/me`. API ključevi i callback tajne služe različitim smerovima komunikacije. Portal ograničava funkcije prema ulozi, obaveznoj promeni lozinke i MFA. Audit beleži identitet i akciju, bez kartičnih podataka, tokena i tajni.
+
+### 2.4 IPS QR i mobilna banka
+
+```mermaid
+sequenceDiagram
+    actor K as Kupac
+    participant S as PSP
+    participant B as Banka
+    participant M as Mobilna banka
+
+    K->>S: Izaberi QR na PSP stranici
+    S->>B: POST /api/acquirer/payments sa metodom QR
+    B->>B: Odredi iznos u RSD i formiraj IPS sadržaj za primaoca
+    B-->>S: PAYMENT_ID i PAYMENT_URL
+    S-->>K: Preusmeri na bankinu QR stranicu
+    K->>B: GET /pay/{paymentId}
+    B-->>K: IPS QR kod i iznos
+    K->>M: Prijava i skeniranje
+    M->>B: POST /api/mobile/auth/login
+    M->>B: POST /api/mobile/qr/resolve
+    B-->>M: Podaci zahteva i iznos za potvrdu
+    K->>M: Potvrdi uplatu
+    M->>B: POST /api/mobile/payments/{id}/confirm
+    B->>B: Proveri rok i rezerviši sredstva na računu prijavljenog korisnika
+    B-->>M: Ishod
+    Note over B,S: Isti asinhroni ishod i periodična provera kao u 2.1
+```
+
+Dinarski iznos i izvor kursa vezuju se za zahtev. Za već dinarski iznos ne treba spoljašnja konverzija. Banka pri potvrdi koristi iznos sačuvan uz zahtev; izmenjeni ili neprepoznati QR sadržaj ne predstavlja odobrenje za plaćanje.
+
+### 2.5 PayPal
+
+Dizajn koristi PayPal sandbox i nalog prodavca vezan za klijenta PSP-a. Iznos i valuta dolaze iz PSP transakcije.
+
+```mermaid
+sequenceDiagram
+    actor K as Kupac
+    participant S as PSP
+    participant Y as PayPal sandbox
+    participant P as Parking backend
+
+    K->>S: Izaberi PayPal
+    S->>S: Sačuvaj pokušaj vezan za PSP transakciju
+    S->>Y: Kreiraj nalog za naplatu sa istim ključem pri ponavljanju
+    Y-->>S: PayPal ID i URL za odobravanje
+    S-->>K: Preusmeri na PayPal
+    K->>Y: Prijava i odobri ili otkaži
+    alt Kupac odobri
+        Y-->>K: Povratak na PSP
+        K->>S: Povratak sa referencom
+        S->>Y: Proveri nalog i izvrši naplatu jednom
+        Y-->>S: Status i referenca naplate
+        opt Obaveštenje stigne naknadno ili se odgovor izgubi
+            Y->>S: Potpisano obaveštenje
+            S->>Y: Nezavisno proveri status naloga i naplate
+        end
+    else Otkazivanje ili zatvoren pregledač
+        S->>Y: Proveri stanje pre konačnog zatvaranja pokušaja
+    end
+    S->>S: Proveri nalog, primaoca, iznos i valutu
+    alt Naplata potvrđena
+        S->>P: SUCCESS callback sa PSP ID-jem
+        P->>P: Evidentiraj plaćanje i primeni nalog jednom
+    else Konačan neuspeh, otkaz ili istek bez naplate
+        S->>P: FAILED callback
+    end
+```
+
+Za odobren nalog PSP može da dovrši naplatu i bez povratka pregledača, na osnovu verifikovanog događaja ili periodične provere. Ako ishod naplate još nije poznat, ponavljanje koristi istu referencu pokušaja. Parking čuva PSP ID, a PSP čuva i PayPal reference naloga i naplate.
+
+### 2.6 Kriptovaluta
+
+Dizajn koristi testnu mrežu i prijemnu adresu vezanu za trgovca i pojedinačni zahtev. Provajder daje kurs pri kreiranju zahteva, a PSP čuva ponuđeni iznos, imovinu, mrežu i rok.
+
+```mermaid
+sequenceDiagram
+    actor K as Kupac
+    participant W as Novčanik kupca
+    participant S as PSP
+    participant C as Kripto provajder i testna mreža
+    participant P as Parking backend
+
+    K->>S: Izaberi kriptovalutu i mrežu
+    S->>C: Kreiraj zahtev za fiksni fiat iznos
+    C-->>S: ID zahteva, adresa, kripto iznos i rok
+    S-->>K: Prikaži instrukcije za uplatu
+    K->>W: Potvrdi slanje
+    W->>C: Pošalji uplatu na zadatoj mreži
+    loop Dok ishod nije poznat
+        C-->>S: Potpisano obaveštenje o uplati
+        S->>C: Proveri status, adresu, iznos, identifikator i potvrde
+    end
+    alt Pun iznos uplaćen u roku i dovoljan broj potvrda
+        S->>S: Sačuvaj identifikator transakcije na mreži i potvrdi ishod jednom
+        S->>P: SUCCESS callback sa originalnim fiat iznosom
+    else Delimična ili zakasnela uplata
+        S->>S: Evidentiraj primljeni iznos i pokreni razrešenje ili povraćaj
+        S->>P: FAILED kada je potvrđeno da kupovina neće biti izvršena
+    else Rok je prošao bez uplate
+        S->>P: FAILED callback
+    end
+```
+
+Uplata primljena u roku može sačekati potreban broj potvrda i posle roka. Delimična uplata, pogrešna mreža ili premalo potvrda ne aktiviraju sesiju. Sumnjive ili nepripisive uplate idu na ručnu proveru; povraćaj se radi kroz isti kripto kanal kada je utvrđeno kome sredstva pripadaju.
+
+### 2.7 Produženje, istek i refundacija
+
+Dizajn tretira produženje kao novi nalog povezan sa postojećom sesijom i čuva prvobitno vreme isteka uz zahtev. Dozvoljen je jedan otvoren zahtev po sesiji. Ograničenje se proverava pod zaključavanjem sesije, uz jedinstveno ograničenje za otvorene zahteve. Ponovljen isti zahtev vraća postojeći nalog.
+
+```mermaid
+sequenceDiagram
+    actor K as Kupac
+    participant P as Parking backend
+    participant S as PSP
+    participant I as Izvorni servis plaćanja
+
+    K->>P: Zatraži produženje aktivne sesije
+    P->>P: Zaključaj sesiju, proveri pravila i obračunaj dodatnu cenu
+    alt Sesija nije aktivna ili drugi zahtev je otvoren
+        P-->>K: Odbij zahtev ili vrati isti otvoreni nalog
+    else Produženje je dozvoljeno
+        P->>P: Sačuvaj nalog i prethodni rok
+        P->>S: Inicijalizuj novu transakciju
+        K->>S: Plati izabranom metodom
+        S->>I: Obradi uplatu
+        I-->>S: Konačan status i vreme odluke
+        S->>P: Dostavi ishod sa referencom naloga
+        P->>P: Zaključaj nalog i sesiju, proveri prethodnu obradu
+        alt Uspeh pre starog roka i uslovi za primenu važe
+            P->>P: Produži od starog roka i ažuriraj obaveštenje
+        else Uspeh ali nalog više ne može da se primeni
+            P->>P: Sačuvaj zahtev za refundaciju
+            P->>S: Refundacija vezana za originalnu transakciju
+            S->>I: Vrati sredstva ili oslobodi rezervaciju istim metodom
+            I-->>S: Status refundacije
+            S-->>P: Konačan status refundacije
+        else Neuspeh, otkaz ili istek bez naplate
+            P->>P: Zatvori zahtev i zadrži postojeći rok
+        end
+    end
+```
+
+Merodavno je vreme potvrde kod servisa plaćanja, koje parking dobija iz autentifikovanog PSP statusa. Ako potvrda stigne kasno, produženje se ipak primenjuje kada je odluka doneta pre starog roka, novi rok je još u budućnosti i nema konflikta sa kasnijom sesijom. Interval se računa od starog roka; vreme između roka i obrade kupcu se ne dodaje. Ako je odluka doneta na stari rok ili kasnije, ili usluga više ne može da se izvrši, parking vraća novac istim metodom. Isto pravilo o povraćaju važi kada potvrđeno prvo plaćanje ne može trajno da aktivira sesiju.
+
+Privremeni pad obrade znači ponavljanje potvrde, uz trajno evidentiran zahtev. Refundacija nastaje tek kad je utvrđeno da usluga ne može da se izvrši. Parking pod istim zaključavanjem bira primenu ili refundaciju. PSP vodi refundaciju odvojeno od statusa originalne naplate i ponavlja isti zahtev sa istim ključem, uz naknadnu proveru ako se odgovor izgubi.
+
+### 2.8 Obaveštenja o isteku parkinga
+
+```mermaid
+sequenceDiagram
+    participant P as Parking backend
+    participant R as Radnik za obaveštenja
+    participant K as Kupac
+
+    P->>P: Pri aktivaciji zakaži obaveštenje pet minuta pre roka
+    opt Uspešno produženje
+        P->>P: U istoj transakciji zameni rok obaveštenja
+    end
+    R->>P: Preuzmi dospelo obaveštenje
+    P->>P: Proveri da rok odgovara aktivnoj verziji sesije
+    alt Sesija i termin i dalje važe
+        R-->>K: Vozilo, zona, rok i opcija produženja ako je dozvoljena
+        R->>P: Evidentiraj isporuku
+    else Sesija je istekla ili se rok promenio
+        P-->>R: Preskoči zastarelo obaveštenje
+    end
+```
+
+Ako sesija pri aktivaciji traje manje od pet minuta, termin je odmah po aktivaciji. Radnik koristi identitet sesije i rok kao ključ obaveštenja da ponovno preuzimanje ne proizvede duplu poruku. Korisnički izbor drugog intervala može se primeniti istim pravilom zakazivanja.
+
+### 2.9 Oporavak i usklađivanje statusa
+
+Kod za bankarsko plaćanje koristi periodičnu proveru PSP-a i ponavljanje callbacka parkingu. Dizajn ispod dodaje periodično usklađivanje iz parkinga, trajniju isporuku i izolaciju sporih klijenata.
+
+```mermaid
+sequenceDiagram
+    participant P as Parking backend
+    participant S as PSP
+    participant I as Banka ili provajder
+    participant R as Radnik za isporuku
+
+    P->>S: Inicijalizuj nalog sa MERCHANT_ORDER_ID
+    S->>S: Ponovljen isti nalog vraća istu transakciju
+    S->>I: Pokreni pokušaj sa stabilnim identifikatorom
+    alt Odgovor ili obaveštenje je izgubljeno
+        S->>I: Proveri status ili ponovi isti zahtev
+        I-->>S: Postojeći rezultat
+    else Ishod je stigao
+        I-->>S: Verifikovan status
+    end
+    S->>S: Atomski upiši konačan status i zadatak isporuke
+    par Dostava parkingu
+        R->>P: Callback sa ograničenim vremenom čekanja
+        alt Parking nije potvrdio prijem
+            R->>R: Sačuvaj naredni pokušaj, oslobodi radnika
+        else Callback je prihvaćen
+            R->>S: Obeleži isporuku
+        end
+    and Nezavisna provera iz parkinga
+        P->>S: Autentifikovana provera statusa svog naloga
+        S-->>P: Iznos, valuta, stanje i identifikatori
+    end
+    P->>P: Primeni isti ishod jednom, bez obzira na izvor
+```
+
+Nedostupnost servisa ostavlja ishod nepoznat dok se ne potvrdi. Zatvaranje pregledača ne prekida obradu započetog pokušaja. Za nalog bez izabranog metoda dizajn dodaje pozadinsko zatvaranje po isteku; postojeće ograničenje opisano je u odeljku 6. Ponovljen zahtev sa istom referencom i drugim iznosom ili valutom odbija se.
+
+### 2.10 Dostupnost, skaliranje i provere pod opterećenjem
+
+Ciljna topologija koristi najmanje dva računara ili cloud. PSP i banka imaju više instanci iza raspodeljivača zahteva, uz trajne baze i radnike koji preuzimaju dospele zadatke uslovnom izmenom ili zakupom sa rokom. Novi klijent se uključuje kroz konfiguraciju i portal. Metodi plaćanja imaju isti interfejs za pokretanje, proveru i refundaciju, a njihove nove verzije uvode se postepeno kroz instance PSP-a, uz zadržavanje dostupnosti postojećih metoda. HTTPS, ograničavanje pristupa po ulozi, zaštita tajni i audit prate tokove 2.1 i 2.3. Sam opis ovih kontrola ne predstavlja dokaz PCI DSS usklađenosti.
+
+```mermaid
+sequenceDiagram
+    participant T as Test opterećenja
+    participant L as Raspodeljivač zahteva
+    participant S as Aktivna instanca PSP-a
+    participant D as Trajno stanje PSP-a
+    participant B as Aktivna instanca banke
+    participant P as Klijenti PSP-a
+
+    T->>L: Pokreni kupovine dva klijenta i ubrizgaj otkaz
+    L->>S: Preusmeri sledeći zahtev na zdravu instancu
+    S->>D: Obnovi pokušaj i preuzmi dospele zadatke
+    S->>B: Proveri status ili ponovi zahtev sa istim ID-jem
+    B-->>S: Isti rezultat sa trajnog stanja banke
+    S->>D: Sačuvaj ishod i termin isporuke
+    par Spori callback klijenta A
+        S->>P: Ograničen zahtev za klijenta A
+        S->>D: Zakaži ponovni pokušaj po isteku vremena
+    and Obrada klijenta B
+        S->>P: Nastavi nezavisnu isporuku klijentu B
+    end
+    T->>D: Uskladi sve identifikatore i potvrde
+    T->>B: Proveri ishode i rezervacije
+```
 
 ## 3. Alternativni tokovi
 
@@ -143,7 +476,7 @@ Povratak kupca i javljanje parkingu su nezavisni: sesija se aktivira i ako kupac
 | Drugi pokušaj ili dupli klik na isti `PAYMENT_URL` | `CardPayments` (zaključan red, postojeći ishod) | vraća se prvi ishod, nema druge naplate |
 | Rok od 15 minuta je prošao | banka, pa PSP | `EXPIRED`, parking dobija `FAILED` |
 | PSP nije dobio odgovor banke na zahtev | `BankPaymentReconciliation` ponavlja isti zahtev | banka prepoznaje `pspTransactionId` i ne pravi drugi zahtev |
-| Banka trajno odbija zahtev (422) | `BankPaymentStartService` | `ERROR`, kupac ide na `ERROR_URL` |
+| Banka trajno odbija zahtev (422) | `BankPaymentStartService` | `ERROR`, kupac ide na podešeni `ERROR_URL` ili podrazumevanu adresu naloga |
 | Banka privremeno nedostupna | PSP | transakcija ostaje `IN_PROGRESS`, provera se ponavlja |
 | PSP ne primi javljanje banke | `BankPaymentReconciliation` | PSP sam preuzme ishod pri sledećoj proveri |
 | Javljanje bez ključa ili sa podacima koji se ne slažu | `BankNotificationController`, `BankPaymentReconciliation` | odbijeno (401 ili 409), transakcija se ne menja |
@@ -236,6 +569,9 @@ erDiagram
     payment_methods ||--o{ client_payment_methods : nacin
     clients ||--o{ transactions : inicira
     payment_methods |o--o{ transactions : izabran
+    transactions ||--o{ provider_payments : "pokušaji plaćanja"
+    provider_payments ||--o| crypto_payment_details : "detalji kripto uplate"
+    provider_payments ||--o{ provider_payment_events : "obaveštenja provajdera"
 
     users {
         uuid id PK
@@ -302,6 +638,33 @@ erDiagram
         timestamptz callback_delivered_at
         bigint version
     }
+    provider_payments {
+        uuid id PK
+        uuid transaction_id FK
+        varchar provider "npr. PAYPAL"
+        varchar provider_payment_id "jedinstven po provajderu"
+        varchar status
+        numeric expected_amount
+        varchar asset_code "valuta ili kripto imovina"
+        timestamptz created_at
+        timestamptz expires_at
+    }
+    crypto_payment_details {
+        uuid provider_payment_id PK, FK "interni ID pokušaja"
+        varchar network
+        varchar payment_address
+        numeric received_amount
+        int confirmations
+    }
+    provider_payment_events {
+        uuid id PK
+        uuid provider_payment_id FK "interni ID pokušaja"
+        varchar provider
+        varchar provider_event_id "jedinstven po provajderu"
+        varchar event_type
+        timestamptz received_at
+        timestamptz processed_at
+    }
     audit_logs {
         uuid id PK
         timestamptz timestamp
@@ -313,6 +676,12 @@ erDiagram
         varchar details
     }
 ```
+
+U `client_payment_methods` jedinstvena je kombinacija `client_id`, `payment_method_id`.
+
+U dizajnu integracija sa spoljnim provajderima, `provider_payments` čuva svaki pokušaj plaćanja za jednu PSP transakciju. Kombinacija `(provider, provider_payment_id)` jedinstvena je kad provajder dodeli identifikator. Očekivani iznos kod provajdera čuva se u `expected_amount` i izražen je u `asset_code`. PSP transakcija zadržava izvorni iznos i valutu parking naloga. Kod kriptovaluta, `crypto_payment_details` posebno beleži primljeni iznos i potvrde, tako da se delimična uplata može evidentirati pre konačnog ishoda.
+
+U `provider_payment_events` kombinacija `(provider, provider_event_id)` jedinstvena je za primljeno obaveštenje. PSP proverava autentičnost obaveštenja, vezu sa pokušajem i iznos i valutu ili imovinu. Za kripto uplatu proverava i pravilo potvrde za odgovarajuću mrežu. Kada PSP utvrdi konačan ishod transakcije, parking dobija originalni iznos i valutu kroz postojeći callback. Ponovljeno obaveštenje ne proizvodi drugi ishod za istu transakciju.
 
 ### 4.3 bank_db
 
@@ -372,15 +741,16 @@ erDiagram
     }
 ```
 
-U `acquirer_payments` je jedinstvena i kombinacija `merchant_id`, `stan`, `psp_timestamp`.
+U `acquirer_payments` jedinstveni su kombinacija `merchant_id`, `stan`, `psp_timestamp` i popunjene vrednosti `qr_content`.
 
 ### 4.4 Veze između baza
 
-| Podatak | parking_db | psp_db | bank_db |
-|---|---|---|---|
-| MERCHANT_ORDER_ID | `parking_orders.payment_reference` | `transactions.merchant_order_id` | |
-| ID PSP transakcije | `parking_orders.psp_transaction_id`, `parking_sessions.psp_transaction_id` | `transactions.id` | `acquirer_payments.psp_transaction_id` |
-| PAYMENT_ID | | `transactions.bank_payment_id` | `acquirer_payments.id` |
-| STAN i PSP_TIMESTAMP | | `transactions.bank_stan`, `bank_psp_timestamp` | `acquirer_payments.stan`, `psp_timestamp` |
-| GLOBAL_TRANSACTION_ID | | `transactions.bank_global_transaction_id` | `payment_results.global_transaction_id` |
-
+| Podatak | parking_db | psp_db | bank_db | Spoljni provajder |
+|---|---|---|---|---|
+| MERCHANT_ORDER_ID | `parking_orders.payment_reference` | `transactions.merchant_order_id` | | |
+| ID PSP transakcije | `parking_orders.psp_transaction_id`, `parking_sessions.psp_transaction_id` | `transactions.id`, `provider_payments.transaction_id` | `acquirer_payments.psp_transaction_id` | |
+| PAYMENT_ID | | `transactions.bank_payment_id` | `acquirer_payments.id` | |
+| STAN i PSP_TIMESTAMP | | `transactions.bank_stan`, `bank_psp_timestamp` | `acquirer_payments.stan`, `psp_timestamp` | |
+| GLOBAL_TRANSACTION_ID | | `transactions.bank_global_transaction_id` | `payment_results.global_transaction_id` | |
+| ID plaćanja kod provajdera | | `provider_payments.provider`, `provider_payments.provider_payment_id` | | Identifikator koji provajder vraća pri kreiranju plaćanja |
+| ID obaveštenja provajdera | | `provider_payment_events.provider`, `provider_payment_events.provider_event_id` | | Identifikator događaja koji provajder šalje PSP-u |
