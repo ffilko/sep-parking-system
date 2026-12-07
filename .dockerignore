@@ -1,0 +1,47 @@
+*
+!bank
+!bank/bank-backend
+!bank/bank-backend/pom.xml
+!bank/bank-backend/src
+!bank/bank-backend/src/main
+!bank/bank-backend/src/main/**
+!parking-system
+!parking-system/parking-backend
+!parking-system/parking-backend/pom.xml
+!parking-system/parking-backend/src
+!parking-system/parking-backend/src/main
+!parking-system/parking-backend/src/main/**
+!parking-system/parking-frontend
+!parking-system/parking-frontend/package*.json
+!parking-system/parking-frontend/*.cjs
+!parking-system/parking-frontend/babel.config.json
+!parking-system/parking-frontend/index.html
+!parking-system/parking-frontend/src/**
+!parking-system/parking-frontend/public/**
+!PSP
+!PSP/PSP - Backend
+!PSP/PSP - Backend/pom.xml
+!PSP/PSP - Backend/src
+!PSP/PSP - Backend/src/main
+!PSP/PSP - Backend/src/main/**
+!PSP/psp-frontend
+!PSP/psp-frontend/package*.json
+!PSP/psp-frontend/vite.config.js
+!PSP/psp-frontend/index.html
+!PSP/psp-frontend/src/**
+!PSP/psp-frontend/public/**
+**/.env
+**/.env.*
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.key
+**/*.pem
+**/*.crt
+**/node_modules
+**/dist
+**/target
+**/.git
+**/.idea
+**/.vite
+**/*.log
