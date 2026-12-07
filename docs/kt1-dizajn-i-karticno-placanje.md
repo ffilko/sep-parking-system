@@ -384,16 +384,3 @@ U `acquirer_payments` je jedinstvena i kombinacija `merchant_id`, `stan`, `psp_t
 | STAN i PSP_TIMESTAMP | | `transactions.bank_stan`, `bank_psp_timestamp` | `acquirer_payments.stan`, `psp_timestamp` |
 | GLOBAL_TRANSACTION_ID | | `transactions.bank_global_transaction_id` | `payment_results.global_transaction_id` |
 
-## 5. Odluke koje treba obrazložiti
-
-- **Banka javlja ishod, a PSP ga po potrebi sam proveri (stavka 6).** Čim upiše odluku, banka je šalje PSP-u, jednom i bez ponavljanja. Ako se poruka izgubi, PSP isti podatak preuzme periodičnom proverom, pa banci ne treba sopstveni red za ponovno slanje. Provera pokriva i istek roka (specijalni slučajevi 2 i 5).
-- **Podaci o kartici (PCI DSS, zahtev 3).** PAN se ne čuva: banka pamti samo njegov HMAC i poslednje četiri cifre. CVV se ne čuva nigde, nego se računa iz tajnog ključa. Forma ne vraća unete vrednosti, a podaci o kartici nikad ne prolaze kroz PSP ni parking.
-- **Jedan URL, jedna transakcija, jedan pokušaj (stavka 4d).** Red zahteva se zaključava, a `payment_results.payment_id` je primarni ključ, pa baza ne dozvoljava drugi ishod.
-- **Iznos se ne može izmeniti (stavka 4e).** Na formi je samo tekst; banka rezerviše iznos sačuvan u `acquirer_payments`.
-- **SUCCESS, FAILED i ERROR URL.** Ne šalju se uz svaki zahtev, nego ih klijent jednom podesi u PSP portalu (specifikacija to dozvoljava).
-- **Autentifikacija PSP-a kod banke (stavka 3a).** Koristi se zajednički API ključ preko HTTPS-a; specifikacija kao primere navodi sertifikat ili HMAC.
-
-## 6. Poznata ograničenja
-
-- Ako kupac uopšte ne izabere način plaćanja, PSP transakcija ostaje `CREATED` i posle roka, a parking nalog ostaje `PENDING_PAYMENT` (specijalni slučaj 3).
-- PSP u jednom prolazu proverava najviše 5 transakcija i parkingu javlja najviše 5 ishoda, na 5 s. Za testove opterećenja (2000 kupaca) to će biti usko grlo.
