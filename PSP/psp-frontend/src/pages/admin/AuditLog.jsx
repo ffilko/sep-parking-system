@@ -62,7 +62,7 @@ export default function AuditLog() {
               <th>Action</th>
               <th>Target</th>
               <th>IP Address</th>
-              <th>Result</th>
+              <th>Action result</th>
               <th>Details</th>
             </tr>
           </thead>
@@ -79,7 +79,7 @@ export default function AuditLog() {
                 <td>{r.ipAddress}</td>
                 <td>
                   <span className={r.success ? 'badge ok' : 'badge off'}>
-                    {r.success ? 'Success' : 'Failure'}
+                    {r.action === 'TRANSACTION_INITIALIZED' && r.success ? 'Created' : r.success ? 'Success' : 'Failure'}
                   </span>
                 </td>
                 <td>{r.details}</td>

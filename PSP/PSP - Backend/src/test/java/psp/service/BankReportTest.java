@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -34,8 +35,9 @@ class BankReportTest {
 
     private final TransactionRepository transactions = mock(TransactionRepository.class);
     private final AcquirerClient bank = mock(AcquirerClient.class);
+    private final AuditService audit = mock(AuditService.class);
     private final BankPaymentReconciliation reconciliation = new BankPaymentReconciliation(transactions, bank,
-            mock(ParkingCallbackClient.class), mock(CryptoService.class), mock(PlatformTransactionManager.class));
+            mock(ParkingCallbackClient.class), mock(CryptoService.class), audit, mock(PlatformTransactionManager.class));
 
     private final UUID id = UUID.randomUUID();
     private final UUID bankPaymentId = UUID.randomUUID();
@@ -59,6 +61,19 @@ class BankReportTest {
 
         assertEquals(TransactionStatus.SUCCESS, payment.getStatus());
         assertNotNull(payment.getCallbackAfter());
+    }
+
+    @Test
+    void aReportedDeclineIsAuditedOnlyOnce() {
+        var decline = new PaymentResponse(bankPaymentId, URI.create("https://bank.test/pay/1"), expiresAt, "FAILED",
+                new BigDecimal("45.00"), new BigDecimal("45.00"), "RSD", id, "123456",
+                UUID.randomUUID(), Instant.now());
+
+        reconciliation.applyBankReport(decline);
+        reconciliation.applyBankReport(decline);
+
+        assertEquals(TransactionStatus.FAILED, payment.getStatus());
+        verify(audit).logPaymentFinalized(payment);
     }
 
     @Test

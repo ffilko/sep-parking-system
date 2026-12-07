@@ -38,7 +38,7 @@ class BankPaymentStartServiceTest {
     private final BankPaymentReconciliation reconciliation = mock(BankPaymentReconciliation.class);
     private final Client client = mock(Client.class);
     private final BankPaymentStartService service = new BankPaymentStartService(transactions, methods, bank,
-            reconciliation, mock(PlatformTransactionManager.class), URI.create(PARKING));
+            reconciliation, mock(AuditService.class), mock(PlatformTransactionManager.class), URI.create(PARKING));
 
     private final UUID id = UUID.randomUUID();
     private final String orderId = UUID.randomUUID().toString();
