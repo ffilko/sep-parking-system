@@ -32,15 +32,17 @@ public class BankPaymentReconciliation {
     private final AcquirerClient bank;
     private final ParkingCallbackClient parking;
     private final CryptoService crypto;
+    private final AuditService audit;
     private final TransactionTemplate transaction;
 
     public BankPaymentReconciliation(TransactionRepository transactions, AcquirerClient bank,
-                                   ParkingCallbackClient parking, CryptoService crypto,
+                                   ParkingCallbackClient parking, CryptoService crypto, AuditService audit,
                                    PlatformTransactionManager manager) {
         this.transactions = transactions;
         this.bank = bank;
         this.parking = parking;
         this.crypto = crypto;
+        this.audit = audit;
         transaction = new TransactionTemplate(manager);
     }
 
@@ -116,6 +118,7 @@ public class BankPaymentReconciliation {
         if (poll.recovery() != null && response == null) {
             if (existingBankId == null && !now.isBefore(poll.recovery().expiresAt())) {
                 payment.recordBankResult(TransactionStatus.EXPIRED, null, null, now);
+                audit.logPaymentFinalized(payment);
             }
             return;
         }
@@ -149,6 +152,7 @@ public class BankPaymentReconciliation {
         }
         if (outcome != null) {
             payment.recordBankResult(outcome, response.globalTransactionId(), response.acquirerTimestamp(), now);
+            audit.logPaymentFinalized(payment);
         }
     }
 

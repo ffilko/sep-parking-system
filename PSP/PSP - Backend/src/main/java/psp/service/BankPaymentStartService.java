@@ -34,17 +34,19 @@ public class BankPaymentStartService {
     private final ClientPaymentMethodRepository methods;
     private final AcquirerClient bank;
     private final BankPaymentReconciliation reconciliation;
+    private final AuditService audit;
     private final TransactionTemplate transaction;
     private final URI parkingOrderBase;
 
     public BankPaymentStartService(TransactionRepository transactions, ClientPaymentMethodRepository methods,
                                  AcquirerClient bank, BankPaymentReconciliation reconciliation,
-                                 PlatformTransactionManager manager,
+                                 AuditService audit, PlatformTransactionManager manager,
                                  @Value("${psp.parking.return-base-url}") URI parkingOrderBase) {
         this.transactions = transactions;
         this.methods = methods;
         this.bank = bank;
         this.reconciliation = reconciliation;
+        this.audit = audit;
         this.transaction = new TransactionTemplate(manager);
         if (!"https".equalsIgnoreCase(parkingOrderBase.getScheme()) || parkingOrderBase.getHost() == null
                 || parkingOrderBase.getUserInfo() != null || parkingOrderBase.getRawQuery() != null
@@ -147,6 +149,7 @@ public class BankPaymentStartService {
             return null;
         }
         payment.recordBankResult(TransactionStatus.ERROR, null, null, Instant.now());
+        audit.logPaymentFinalized(payment);
         return new CheckoutRedirect(returnLocation(payment), payment.getExpiresAt());
     }
 
