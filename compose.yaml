@@ -1,0 +1,205 @@
+name: sep
+
+x-tls-file: &tls-file
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+
+x-backend: &backend
+  depends_on:
+    db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/$$SERVER_PORT'"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+
+x-backend-environment: &backend-environment
+  SERVER_SSL_ENABLED: "true"
+  SERVER_SSL_KEYSTORETYPE: PKCS12
+  SERVER_SSL_KEYSTOREPASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PARKING_DB_PASSWORD: ${PARKING_DB_PASSWORD:?Set PARKING_DB_PASSWORD in .env}
+      PSP_DB_PASSWORD: ${PSP_DB_PASSWORD:?Set PSP_DB_PASSWORD in .env}
+      BANK_DB_PASSWORD: ${BANK_DB_PASSWORD:?Set BANK_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/10-sep.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  parking-backend:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        APP_DIR: parking-system/parking-backend
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8444"
+      SERVER_SSL_KEYSTORE: file:/tls/server.p12
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/parking_db
+      PARKING_DB_PASSWORD: ${PARKING_DB_PASSWORD:?Set PARKING_DB_PASSWORD in .env}
+      PARKING_JWT_SECRET: ${PARKING_JWT_SECRET:?Set PARKING_JWT_SECRET in .env}
+      PARKING_PSP_BASE_URL: https://psp-backend:8443
+      PARKING_PSP_MERCHANT_ID: ${PARKING_PSP_MERCHANT_ID:?Set PARKING_PSP_MERCHANT_ID in .env}
+      PARKING_PSP_API_KEY: ${PARKING_PSP_API_KEY:?Set PARKING_PSP_API_KEY in .env}
+      PARKING_PSP_CALLBACK_SECRET: ${PARKING_PSP_CALLBACK_SECRET:?Set PARKING_PSP_CALLBACK_SECRET in .env}
+      PARKING_PSP_TRUSTSTORE: /tls/truststore.p12
+      PARKING_PSP_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+    volumes:
+      - <<: *tls-file
+        source: ./.docker-tls/parking-backend.p12
+        target: /tls/server.p12
+      - <<: *tls-file
+        source: ./.docker-tls/truststore.p12
+        target: /tls/truststore.p12
+
+  psp-backend:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        APP_DIR: "PSP/PSP - Backend"
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8443"
+      SERVER_SSL_KEYSTORE: file:/tls/server.p12
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/psp_db
+      PSP_DB_PASSWORD: ${PSP_DB_PASSWORD:?Set PSP_DB_PASSWORD in .env}
+      PSP_JWT_SECRET: ${PSP_JWT_SECRET:?Set PSP_JWT_SECRET in .env}
+      PSP_ENCRYPTION_KEY: ${PSP_ENCRYPTION_KEY:?Set PSP_ENCRYPTION_KEY in .env}
+      PSP_ADMIN_PASSWORD: ${PSP_ADMIN_PASSWORD:?Set PSP_ADMIN_PASSWORD in .env}
+      PSP_PUBLIC_FRONTEND_URL: https://127.0.0.1:5174
+      PSP_ACQUIRER_BASE_URL: https://bank-backend:8445
+      PSP_ACQUIRER_API_KEY: ${BANK_ACQUIRER_API_KEY:?Set BANK_ACQUIRER_API_KEY in .env}
+      PSP_ACQUIRER_MERCHANT_ID: ${BANK_MERCHANT_ID:?Set BANK_MERCHANT_ID in .env}
+      PSP_ACQUIRER_PSP_MERCHANT_ID: ${PARKING_PSP_MERCHANT_ID:?Set PARKING_PSP_MERCHANT_ID in .env}
+      PSP_ACQUIRER_TRUSTSTORE: /tls/truststore.p12
+      PSP_ACQUIRER_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      PSP_PARKING_CALLBACK_URL: https://parking-backend:8444/api/parking-orders/payment-callback
+      PSP_PARKING_TRUSTSTORE: /tls/truststore.p12
+      PSP_PARKING_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      PSP_PARKING_RETURN_BASE_URL: https://localhost:5173/parking-nalozi
+    volumes:
+      - <<: *tls-file
+        source: ./.docker-tls/psp-backend.p12
+        target: /tls/server.p12
+      - <<: *tls-file
+        source: ./.docker-tls/truststore.p12
+        target: /tls/truststore.p12
+
+  bank-backend:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        APP_DIR: bank/bank-backend
+    ports:
+      - "127.0.0.1:8445:8445"
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8445"
+      BANK_KEYSTORE: file:/tls/server.p12
+      BANK_KEYSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      BANK_DB_URL: jdbc:postgresql://db:5432/bank_db
+      BANK_DB_PASSWORD: ${BANK_DB_PASSWORD:?Set BANK_DB_PASSWORD in .env}
+      BANK_PUBLIC_BASE_URL: https://localhost:8445
+      BANK_ACQUIRER_API_KEY: ${BANK_ACQUIRER_API_KEY:?Set BANK_ACQUIRER_API_KEY in .env}
+      BANK_MERCHANT_ID: ${BANK_MERCHANT_ID:?Set BANK_MERCHANT_ID in .env}
+      BANK_TERMINAL_ID: ${BANK_TERMINAL_ID:?Set BANK_TERMINAL_ID in .env}
+      BANK_MERCHANT_ACCOUNT: ${BANK_MERCHANT_ACCOUNT:?Set BANK_MERCHANT_ACCOUNT in .env}
+      BANK_MERCHANT_RECIPIENT: ${BANK_MERCHANT_RECIPIENT:?Set BANK_MERCHANT_RECIPIENT in .env}
+      BANK_PAYMENT_CODE: ${BANK_PAYMENT_CODE:?Set BANK_PAYMENT_CODE in .env}
+      BANK_MERCHANT_CATEGORY: ${BANK_MERCHANT_CATEGORY:?Set BANK_MERCHANT_CATEGORY in .env}
+      BANK_CARD_HMAC_KEY: ${BANK_CARD_HMAC_KEY:?Set BANK_CARD_HMAC_KEY in .env}
+      BANK_DEMO_FIRST_PASSWORD: ${BANK_DEMO_FIRST_PASSWORD:-}
+      BANK_DEMO_SECOND_PASSWORD: ${BANK_DEMO_SECOND_PASSWORD:-}
+      BANK_FX_APP_ID: ${BANK_FX_APP_ID:-}
+      BANK_PSP_RETURN_BASE_URL: https://127.0.0.1:5174
+      BANK_PSP_NOTIFICATION_URL: https://psp-backend:8443/api/bank/payment-status
+      BANK_PSP_TRUSTSTORE: /tls/truststore.p12
+      BANK_PSP_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+    volumes:
+      - <<: *tls-file
+        source: ./.docker-tls/bank-backend.p12
+        target: /tls/server.p12
+      - <<: *tls-file
+        source: ./.docker-tls/truststore.p12
+        target: /tls/truststore.p12
+
+  parking-frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        APP_DIR: parking-system/parking-frontend
+    depends_on:
+      parking-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:5173"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(5173, '127.0.0.1').on('connect', function () { this.end() })"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    environment:
+      SEP_LISTEN_HOST: 0.0.0.0
+      SEP_PROXY_TARGET: https://parking-backend:8444
+      SEP_TLS_PFX: /tls/web.p12
+      SEP_TLS_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      NODE_EXTRA_CA_CERTS: /tls/backend.crt
+    volumes:
+      - <<: *tls-file
+        source: ./.docker-tls/web.p12
+        target: /tls/web.p12
+      - <<: *tls-file
+        source: ./.docker-tls/parking-backend.crt
+        target: /tls/backend.crt
+
+  psp-frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        APP_DIR: PSP/psp-frontend
+    depends_on:
+      psp-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5174:5174"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(5174, '127.0.0.1').on('connect', function () { this.end() })"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    environment:
+      SEP_LISTEN_HOST: 0.0.0.0
+      SEP_PROXY_TARGET: https://psp-backend:8443
+      SEP_TLS_PFX: /tls/web.p12
+      SEP_TLS_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      NODE_EXTRA_CA_CERTS: /tls/backend.crt
+    volumes:
+      - <<: *tls-file
+        source: ./.docker-tls/web.p12
+        target: /tls/web.p12
+      - <<: *tls-file
+        source: ./.docker-tls/psp-backend.crt
+        target: /tls/backend.crt
+
+volumes:
+  postgres-data:
