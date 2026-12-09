@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { fetchParkingPrice } from './parkingPrice.js'
+import { createVehicle, vehicleError } from './vehicleApi.js'
 
 const statusLabels = {
   PENDING_PAYMENT: 'Čeka potvrdu plaćanja',
@@ -13,6 +14,92 @@ const sessionDate = new Intl.DateTimeFormat('sr-Latn-RS', {
   timeStyle: 'short',
   timeZone: 'Europe/Belgrade',
 })
+
+export function ParkingOrders({ numberFormat }) {
+  const { token, onUnauthorized } = useOutletContext()
+  const [result, setResult] = useState({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function loadOrders() {
+      try {
+        const response = await fetch('/api/parking-orders', {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        if (response.status === 401) {
+          onUnauthorized()
+          return
+        }
+        if (!response.ok) throw new Error('Zahtev nije uspeo')
+        const orders = await response.json()
+        if (!controller.signal.aborted) setResult({ status: 'success', orders })
+      } catch {
+        if (!controller.signal.aborted) setResult({ status: 'error' })
+      }
+    }
+    loadOrders()
+    return () => controller.abort()
+  }, [token, onUnauthorized, attempt])
+
+  return (
+    <main className="parking-page order-page">
+      <header className="page-heading"><h1>Moji parking nalozi</h1></header>
+      {result.status === 'loading' && <p className="notice" role="status">Učitavanje parking naloga…</p>}
+      {result.status === 'error' && (
+        <div className="notice account-form">
+          <p role="alert">Parking naloge trenutno nije moguće učitati.</p>
+          <button type="button" onClick={() => {
+            setResult({ status: 'loading' })
+            setAttempt((previous) => previous + 1)
+          }}>Pokušaj ponovo</button>
+        </div>
+      )}
+      {result.status === 'success' && (result.orders.length === 0 ? (
+        <div className="notice">
+          <p>Još nemate parking naloga.</p>
+          <Link to="/kupi-parking">Kupi parking</Link>
+        </div>
+      ) : (
+        <ul className="zone-list order-list" aria-label="Parking nalozi">
+          {result.orders.map(({ id, zoneName, registrationPlate, createdAt, status, session, ...price }) => (
+            <li key={id} className="zone-card order-card">
+              <header className="order-card-header">
+                <div>
+                  <h2>Parking nalog #{id}</h2>
+                  <p>{zoneName} · {registrationPlate}</p>
+                </div>
+                <p className="order-status"><strong>{statusLabels[status] ?? status}</strong></p>
+              </header>
+              <dl className="zone-duration">
+                <div><dt>Kreiran</dt><dd>{sessionDate.format(new Date(createdAt))}</dd></div>
+                <PriceDetails price={price} numberFormat={numberFormat} />
+                {session && (
+                  <>
+                    <div><dt>Sesija</dt><dd>{Date.parse(session.expiresAt) > now ? 'Aktivno' : 'Isteklo'}</dd></div>
+                    <div><dt>Početak</dt><dd>{sessionDate.format(new Date(session.startsAt))}</dd></div>
+                    <div><dt>Kraj</dt><dd>{sessionDate.format(new Date(session.expiresAt))}</dd></div>
+                  </>
+                )}
+              </dl>
+              <Link className="form-link" to={`/parking-nalozi/${id}`} aria-label={`Detalji parking naloga #${id}`}>
+                Pogledaj nalog
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ))}
+    </main>
+  )
+}
 
 function PriceDetails({ price, numberFormat }) {
   return (
@@ -34,17 +121,51 @@ async function requestPaymentUrl(orderId, authorization) {
 }
 
 export default function ParkingOrder({ zones, numberFormat }) {
-  const { token, list: vehicles, onUnauthorized } = useOutletContext()
+  const { token, list: vehicles, onUnauthorized, rememberVehicle } = useOutletContext()
   const navigate = useNavigate()
   const [preview, setPreview] = useState(null)
   const [operation, setOperation] = useState(null)
   const [error, setError] = useState('')
+  const [vehicleId, setVehicleId] = useState('')
+  const [newPlate, setNewPlate] = useState(null)
+  const [savingVehicle, setSavingVehicle] = useState(false)
+  const [plateError, setPlateError] = useState('')
+  const addingVehicle = newPlate !== null
   const authorization = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
   const ready = zones.status === 'success' && zones.zones.length > 0
-    && vehicles.status === 'success' && vehicles.vehicles.length > 0
+    && vehicles.status === 'success'
+
+  async function saveVehicle() {
+    const plate = newPlate.trim()
+    if (!plate || plate.length > 20) {
+      setPlateError(vehicleError(400))
+      return
+    }
+
+    setSavingVehicle(true)
+    setPlateError('')
+    try {
+      const response = await createVehicle(token, plate)
+      if (response.status === 401) {
+        onUnauthorized()
+      } else if (!response.ok) {
+        setPlateError(vehicleError(response.status))
+      } else {
+        const vehicle = await response.json()
+        rememberVehicle(vehicle)
+        setVehicleId(String(vehicle.id))
+        setNewPlate(null)
+      }
+    } catch {
+      setPlateError(vehicleError())
+    } finally {
+      setSavingVehicle(false)
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
+    if (addingVehicle || operation) return
     const form = event.currentTarget
     const page = form.closest('main')
     const fields = new FormData(form)
@@ -119,12 +240,6 @@ export default function ParkingOrder({ zones, numberFormat }) {
           <Link className="form-link" to="/moja-vozila">Idi na moja vozila</Link>
         </div>
       )}
-      {vehicles.status === 'success' && vehicles.vehicles.length === 0 && (
-        <div className="notice account-form">
-          <p>Dodajte vozilo da biste mogli da kreirate parking nalog.</p>
-          <Link className="form-link" to="/moja-vozila">Idi na moja vozila</Link>
-        </div>
-      )}
 
       {ready && (
         <form className="zone-card account-form order-form" onSubmit={submit} onChange={() => setPreview(null)}>
@@ -135,20 +250,60 @@ export default function ParkingOrder({ zones, numberFormat }) {
               {zones.zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
             </select>
           </label>
-          <label>
-            Vozilo
-            <select name="vehicleId" required disabled={Boolean(operation)}>
-              <option value="">Izaberite vozilo</option>
-              {vehicles.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.registrationPlate}</option>)}
-            </select>
-          </label>
+          {addingVehicle ? (
+            <div className="account-form">
+              <label>
+                Registarska oznaka
+                <input
+                  type="text"
+                  autoFocus
+                  value={newPlate}
+                  disabled={savingVehicle}
+                  aria-invalid={Boolean(plateError)}
+                  aria-describedby={plateError ? 'new-plate-error' : undefined}
+                  onChange={(event) => {
+                    setNewPlate(event.target.value)
+                    setPlateError('')
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.preventDefault()
+                      if (!savingVehicle && !event.repeat) saveVehicle()
+                    }
+                  }}
+                />
+              </label>
+              {plateError && <p id="new-plate-error" role="alert">{plateError}</p>}
+              <div className="order-actions">
+                <button type="button" onClick={saveVehicle} disabled={savingVehicle}>
+                  {savingVehicle ? 'Čuvanje…' : 'Sačuvaj vozilo'}
+                </button>
+                <button type="button" className="button-secondary" disabled={savingVehicle} onClick={() => {
+                  setPlateError('')
+                  setNewPlate(null)
+                }}>Otkaži</button>
+              </div>
+            </div>
+          ) : (
+            <label>
+              Vozilo
+              <select name="vehicleId" value={vehicleId} required disabled={Boolean(operation)} onChange={(event) => {
+                if (event.target.value === 'add') setNewPlate('')
+                else setVehicleId(event.target.value)
+              }}>
+                <option value="" disabled>Izaberite vozilo</option>
+                {vehicles.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.registrationPlate}</option>)}
+                <option value="add">+ Dodaj vozilo</option>
+              </select>
+            </label>
+          )}
           <label>
             Trajanje u minutima
             <input name="durationMinutes" type="number" inputMode="numeric" min="1" max="2147483647" step="1" required disabled={Boolean(operation)} />
           </label>
           <div className="order-actions">
-            <button type="submit" value="preview" className="button-secondary" disabled={Boolean(operation)}>Izračunaj cenu</button>
-            <button type="submit" value="create" disabled={Boolean(operation)}>Kreiraj parking nalog</button>
+            <button type="submit" value="preview" className="button-secondary" disabled={Boolean(operation) || addingVehicle || !vehicleId}>Izračunaj cenu</button>
+            <button type="submit" value="create" disabled={Boolean(operation) || addingVehicle || !vehicleId}>Kreiraj parking nalog</button>
           </div>
           {preview && (
             <dl className="zone-duration price-result" aria-label="Obračun cene">

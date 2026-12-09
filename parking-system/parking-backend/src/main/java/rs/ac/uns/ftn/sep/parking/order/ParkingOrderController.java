@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import rs.ac.uns.ftn.sep.parking.auth.JwtService;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -32,6 +33,14 @@ public class ParkingOrderController {
         this.orders = orders;
         this.payments = payments;
         this.jwtService = jwtService;
+    }
+
+    @GetMapping(PATH)
+    public List<ParkingOrderStatusResponse> list(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return orders.list(jwtService.requireUserId(authorization));
     }
 
     @GetMapping(PATH + "/{orderId}")
