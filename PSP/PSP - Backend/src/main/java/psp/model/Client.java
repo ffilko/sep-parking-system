@@ -44,6 +44,9 @@ public class Client {
 	@Version
 	private long version;
 
+	@Column(length = 18)
+	private String bankAccount;
+
 	protected Client() {}
 
 	public Client(String name, User user, String merchantId, String apiKeyHash, String callbackSecretEncrypted) {
@@ -156,5 +159,13 @@ public class Client {
 
 	public void setCallbackSecretEncrypted(String callbackSecretEncrypted) {
 		this.callbackSecretEncrypted = callbackSecretEncrypted;
+	}
+
+	public String getBankAccount() {
+		return bankAccount;
+	}
+
+	public void setBankAccount(String bankAccount) {
+		this.bankAccount = bankAccount;
 	}
 }
