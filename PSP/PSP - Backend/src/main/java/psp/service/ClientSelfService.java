@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import psp.common.ApiException;
+import psp.common.BankAccount;
 import psp.dto.ClientDto;
 import psp.dto.UpdateClientRequest;
 import psp.model.Client;
@@ -47,5 +48,25 @@ public class ClientSelfService {
 	private Client require(String username) {
 		return clientRepository.findByUser_Username(username)
 				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Client doesn't exist"));
+	}
+
+	@Transactional
+	public ClientDto updateBankAccount(String username, String rawAccount) {
+		Client client = require(username);
+
+		String normalized;
+		try {
+			normalized = BankAccount.normalize(rawAccount);
+		} catch (IllegalArgumentException e) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, e.getMessage());
+		}
+
+		String before = client.getBankAccount() == null ? "none" : BankAccount.mask(client.getBankAccount());
+		client.setBankAccount(normalized);
+		clientRepository.save(client);
+
+		audit.logByCurrentUser("BANK_ACCOUNT_CHANGED", client.getMerchantId(),
+				before + " -> " + BankAccount.mask(normalized));
+		return ClientDto.from(client);
 	}
 }

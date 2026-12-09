@@ -45,4 +45,9 @@ public class ClientSelfController {
 	public ClientPaymentMethodDto setActive(Authentication auth, @PathVariable String code, @Valid @RequestBody SetActiveRequest req) {
 		return paymentMethodService.setActive(selfService.clientIdOf(auth.getName()), code, req.active());
 	}
+
+	@PutMapping("/me/bank-account")
+	public ClientDto updateBankAccount(Authentication auth, @Valid @RequestBody UpdateBankAccountRequest req) {
+		return selfService.updateBankAccount(auth.getName(), req.bankAccount());
+	}
 }

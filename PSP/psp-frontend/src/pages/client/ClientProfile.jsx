@@ -1,5 +1,7 @@
+
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
+import BankAccountForm from './BankAccountForm.jsx'
 
 const FIELDS = [
   { key: 'successUrl', label: 'Success URL' },
@@ -84,10 +86,19 @@ export default function ClientProfile() {
               <tr><th>Username</th><td>{client.username}</td></tr>
               <tr><th>Merchant ID</th><td><code>{client.merchantId}</code></td></tr>
               <tr><th>Status</th><td>{client.active ? 'Active' : 'Inactive'}</td></tr>
+              <tr>
+                <th>Bank Account</th>
+                <td>
+                  <code>{client.bankAccountMasker ?? 'Not configured'}</code>
+                </td>
+              </tr>
             </tbody>
           </table>
+
           <h3>Callback URLs</h3>
           <ProfileForm client={client} />
+
+          <BankAccountForm onSaved={setClient} />
         </>
       )}
     </>
