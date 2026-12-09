@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import AuthForm from './AuthForm.jsx'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import VehiclesLayout, { Vehicles } from './Vehicles.jsx'
-import ParkingOrder, { ParkingOrderDetails } from './ParkingOrder.jsx'
+import ParkingOrder, { ParkingOrderDetails, ParkingOrders } from './ParkingOrder.jsx'
 import ParkingPriceForm from './ParkingPriceForm.jsx'
 import './App.css'
 
@@ -128,6 +128,7 @@ export default function App() {
             {token && (
               <>
                 <NavLink to="/kupi-parking">Kupi parking</NavLink>
+                <NavLink to="/parking-nalozi">Moji parking nalozi</NavLink>
                 <NavLink to="/moja-vozila">Moja vozila</NavLink>
               </>
             )}
@@ -162,6 +163,7 @@ export default function App() {
         )}>
           <Route path="/moja-vozila" element={<Vehicles />} />
           <Route path="/kupi-parking" element={<ParkingOrder zones={zones} numberFormat={numberFormat} />} />
+          <Route path="/parking-nalozi" element={<ParkingOrders numberFormat={numberFormat} />} />
           <Route path="/parking-nalozi/:orderId" element={
             <ParkingOrderDetails numberFormat={numberFormat} />
           } />

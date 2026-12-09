@@ -9,12 +9,13 @@ import rs.ac.uns.ftn.sep.parking.vehicle.Vehicle;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long> {
 
-    @Query("""
+    String STATUS_QUERY = """
             select o.id as id, o.paymentReference as paymentReference, o.status as status, z.id as zoneId, z.name as zoneName,
                    v.id as vehicleId, v.registrationPlate as registrationPlate,
                    o.durationMinutes as durationMinutes, o.effectiveDurationMinutes as effectiveDurationMinutes,
@@ -25,8 +26,12 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
             join o.zone z
             join o.vehicle v
             left join ParkingSession s on s.order = o
-            where o.id = :orderId and o.owner.id = :ownerId
-            """)
+            """;
+
+    @Query(STATUS_QUERY + "where o.owner.id = :ownerId order by o.createdAt desc, o.id desc")
+    List<OrderStatus> findStatusesByOwner(@Param("ownerId") long ownerId);
+
+    @Query(STATUS_QUERY + "where o.id = :orderId and o.owner.id = :ownerId")
     Optional<OrderStatus> findStatusByIdAndOwner(@Param("orderId") Long orderId, @Param("ownerId") long ownerId);
 
     interface OrderStatus {

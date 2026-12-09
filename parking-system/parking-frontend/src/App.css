@@ -134,7 +134,8 @@
   box-shadow: var(--shadow);
 }
 
-.zones-page .zone-card {
+.zones-page .zone-card,
+.order-card {
   border-top: 3px solid var(--brand);
 }
 
@@ -290,6 +291,34 @@
 
 .vehicles-page .zone-card {
   font-weight: 650;
+}
+
+.order-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.order-card-header {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.order-card-header h2 + p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.order-card .form-link {
+  align-self: flex-start;
+  margin-top: auto;
 }
 
 .order-form {

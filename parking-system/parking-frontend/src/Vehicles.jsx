@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useOutletContext } from 'react-router'
+import { createVehicle, vehicleError } from './vehicleApi.js'
 
 export default function VehiclesLayout({ token, onUnauthorized }) {
   const [list, setList] = useState({ status: 'loading' })
@@ -39,7 +40,13 @@ export default function VehiclesLayout({ token, onUnauthorized }) {
     setRevision((previous) => previous + 1)
   }
 
-  return <Outlet context={{ token, onUnauthorized, list, refreshList }} />
+  function rememberVehicle(vehicle) {
+    setList((previous) => previous.status === 'success'
+      ? { ...previous, vehicles: [...previous.vehicles, vehicle].sort((a, b) => a.registrationPlate.localeCompare(b.registrationPlate)) }
+      : previous)
+  }
+
+  return <Outlet context={{ token, onUnauthorized, list, refreshList, rememberVehicle }} />
 }
 
 export function Vehicles() {
@@ -53,25 +60,13 @@ export function Vehicles() {
     setAddition({ status: 'loading' })
 
     try {
-      const response = await fetch('/api/vehicles', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ registrationPlate }),
-      })
+      const response = await createVehicle(token, registrationPlate)
 
       if (!form.isConnected) return
       if (response.status === 401) {
         onUnauthorized()
-      } else if (response.status === 400) {
-        setAddition({ status: 'error', message: 'Unesite registarsku oznaku od 1 do 20 znakova.' })
-      } else if (response.status === 409) {
-        setAddition({ status: 'error', message: 'Vozilo sa ovom registarskom oznakom već postoji na vašem nalogu.' })
       } else if (!response.ok) {
-        throw new Error('Zahtev nije uspeo')
+        setAddition({ status: 'error', message: vehicleError(response.status) })
       } else {
         const vehicle = await response.json()
         if (!form.isConnected) return

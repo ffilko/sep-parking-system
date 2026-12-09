@@ -11,6 +11,7 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceResponse;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceService;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZoneRepository;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -27,6 +28,11 @@ public class ParkingOrderService {
         this.users = users;
         this.zones = zones;
         this.prices = prices;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ParkingOrderStatusResponse> list(long ownerId) {
+        return orders.findStatusesByOwner(ownerId).stream().map(this::statusResponse).toList();
     }
 
     @Transactional(readOnly = true)
