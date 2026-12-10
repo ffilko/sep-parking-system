@@ -139,7 +139,7 @@ public class AcquirerClient {
     }
 
     public record PaymentRequest(UUID pspTransactionId, String merchantId, String stan, Instant pspTimestamp,
-                                 BigDecimal amount, String currency, Instant expiresAt, String method) {}
+                                 BigDecimal amount, String currency, Instant expiresAt, String method, String recipientAccount) {}
 
     public record PaymentResponse(UUID paymentId, URI paymentUrl, Instant expiresAt, String status,
                                   BigDecimal amountRsd, BigDecimal originalAmount, String originalCurrency,

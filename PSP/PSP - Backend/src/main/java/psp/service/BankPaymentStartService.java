@@ -185,8 +185,12 @@ public class BankPaymentStartService {
                 || payment.getAmount().precision() - payment.getAmount().scale() > 12) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Amount is outside the bank payment range");
         }
+        String recipientAccount = payment.getClient().getBankAccount();
+        if (recipientAccount == null) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "Merchant must configure a bank account");
+        }
         String stan = String.format(Locale.ROOT, "%06d", ThreadLocalRandom.current().nextInt(1_000_000));
-        payment.startBankPayment(merchant, stan, Instant.now().truncatedTo(ChronoUnit.MICROS));
+        payment.startBankPayment(merchant, stan, Instant.now().truncatedTo(ChronoUnit.MICROS), recipientAccount);
         payment.setPaymentMethod(chosen);
         payment.setStatus(TransactionStatus.IN_PROGRESS);
         return new Checkout(bankRequest(payment), null);
@@ -195,7 +199,8 @@ public class BankPaymentStartService {
     static PaymentRequest bankRequest(Transaction payment) {
         return new PaymentRequest(payment.getId(), payment.getBankMerchantId(), payment.getBankStan(),
                 payment.getBankPspTimestamp(), payment.getAmount().stripTrailingZeros(), payment.getCurrency(),
-                payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS), payment.getPaymentMethod().getCode());
+                payment.getExpiresAt().truncatedTo(ChronoUnit.MICROS), payment.getPaymentMethod().getCode(),
+                payment.getBankRecipientAccount());
     }
 
     private CheckoutRedirect saveResponse(UUID id, PaymentResponse response) {

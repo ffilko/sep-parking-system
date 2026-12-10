@@ -49,7 +49,7 @@ class BankReportTest {
         payment = new Transaction(mock(Client.class), "order", Instant.now(), new BigDecimal("45.00"), "RSD",
                 expiresAt);
         payment.setId(id);
-        payment.startBankPayment("bank-merchant", "123456", Instant.now());
+        payment.startBankPayment("bank-merchant", "123456", Instant.now(), "845000000040484987");
         payment.setStatus(TransactionStatus.IN_PROGRESS);
         payment.attachBankPayment(bankPaymentId, "https://bank.test/pay/1", new BigDecimal("45.00"));
         when(transactions.findForPaymentStart(id)).thenReturn(Optional.of(payment));

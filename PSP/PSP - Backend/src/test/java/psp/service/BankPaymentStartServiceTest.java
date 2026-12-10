@@ -49,6 +49,7 @@ class BankPaymentStartServiceTest {
     void createPayment() {
         when(client.getId()).thenReturn(UUID.randomUUID());
         when(client.getMerchantId()).thenReturn("parking");
+        when(client.getBankAccount()).thenReturn("845000000040484987");
         when(client.isActive()).thenReturn(true);
         when(bank.merchantIdFor("parking")).thenReturn("bank-merchant");
         payment = new Transaction(client, orderId, Instant.now(), new BigDecimal("100.00"), "RSD",
@@ -106,6 +107,8 @@ class BankPaymentStartServiceTest {
         assertThrows(ApiException.class, () -> service.start(id, "CARD"));
 
         assertEquals(TransactionStatus.IN_PROGRESS, payment.getStatus());
+        when(client.getBankAccount()).thenReturn("845000000040485084");
+        assertEquals("845000000040484987", BankPaymentStartService.bankRequest(payment).recipientAccount());
     }
 
     private UUID startedCardPayment() {

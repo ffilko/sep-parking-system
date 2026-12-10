@@ -72,7 +72,7 @@ class CardPaymentsDatabaseTest {
                 "--bank.card.hmac-key=" + Base64.getEncoder().encodeToString(key),
                 "--bank.demo.first-password=", "--bank.demo.second-password=",
                 "--BANK_ACQUIRER_API_KEY=test", "--BANK_MERCHANT_ID=test", "--BANK_TERMINAL_ID=TERM0001",
-                "--BANK_MERCHANT_ACCOUNT=000000000000000000", "--BANK_MERCHANT_RECIPIENT=Test",
+                "--BANK_MERCHANT_RECIPIENT=Test",
                 "--BANK_PAYMENT_CODE=221", "--BANK_MERCHANT_CATEGORY=7523");
         jdbc = context.getBean(JdbcClient.class);
         cards = context.getBean(PaymentCards.class);
@@ -275,7 +275,7 @@ class CardPaymentsDatabaseTest {
         assertEquals(PaymentMethod.CARD, created.method());
         assertEquals(created.id(), service.create(request).id());
         var changedMethod = new CreatePaymentRequest(request.pspTransactionId(), request.merchantId(), request.stan(),
-                request.pspTimestamp(), request.amount(), request.currency(), request.expiresAt(), "QR");
+                request.pspTimestamp(), request.amount(), request.currency(), request.expiresAt(), "QR", request.recipientAccount());
         assertEquals(HttpStatus.CONFLICT,
                 assertThrows(ResponseStatusException.class, () -> service.create(changedMethod)).getStatusCode());
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT,
@@ -354,7 +354,28 @@ class CardPaymentsDatabaseTest {
         Instant now = Instant.now();
         return new CreatePaymentRequest(UUID.randomUUID(), "test",
                 String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000)), now, new BigDecimal("15.00"),
-                "RSD", now.plusSeconds(600), method);
+                "RSD", now.plusSeconds(600), method, "845000000040484987");
+    }
+
+    @Test
+    void aQrPaymentCreditsTheConfiguredAccountOnlyOnce() {
+        var request = createRequest("QR");
+        var payment = context.getBean(AcquirerPaymentService.class).create(request);
+        var account = newCard("100.00");
+        var qr = context.getBean(MobileQrPayments.class);
+        BigDecimal before = receivedBy(request.recipientAccount());
+
+        assertEquals(request.recipientAccount(), new IpsQrCodec().decode(payment.qrContent()).account());
+        var decision = qr.confirm(payment.id(), payment.qrContent(), account.accountId());
+        assertEquals("SUCCESS", decision.status());
+        assertEquals(decision, qr.confirm(payment.id(), payment.qrContent(), account.accountId()));
+        assertEquals(0, before.add(request.amount()).compareTo(receivedBy(request.recipientAccount())));
+        assertEquals(new BigDecimal("85.00"), account.balance());
+    }
+
+    private static BigDecimal receivedBy(String account) {
+        return jdbc.sql("SELECT received_rsd FROM merchant_account_balances WHERE account_number = ?")
+                .param(account).query(BigDecimal.class).optional().orElse(BigDecimal.ZERO);
     }
 
     private static HttpResponse<String> get(String path) throws Exception {
@@ -435,7 +456,7 @@ class CardPaymentsDatabaseTest {
         payments.insertIfAbsent(new AcquirerPayment(id, UUID.randomUUID(), "test",
                 String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000)), now, value, "RSD",
                 now.plusSeconds(secondsToLive), qrContent == null ? PaymentMethod.CARD : PaymentMethod.QR,
-                qrContent, new ExchangeRates.Quote(value, BigDecimal.ONE, "RSD", null)));
+                qrContent, new ExchangeRates.Quote(value, BigDecimal.ONE, "RSD", null), null));
         return id;
     }
 

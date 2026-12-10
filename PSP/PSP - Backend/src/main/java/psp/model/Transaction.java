@@ -47,6 +47,9 @@ public class Transaction {
 	@Column(length = 100)
 	private String bankMerchantId;
 
+	@Column(length = 18)
+	private String bankRecipientAccount;
+
 	@Column(length = 6)
 	private String bankStan;
 
@@ -164,6 +167,8 @@ public class Transaction {
 
 	public String getBankMerchantId() { return bankMerchantId; }
 
+	public String getBankRecipientAccount() { return bankRecipientAccount; }
+
 	public String getBankStan() { return bankStan; }
 
 	public Instant getBankPspTimestamp() { return bankPspTimestamp; }
@@ -191,8 +196,9 @@ public class Transaction {
 
 	public void completeCallback(Instant deliveredAt) { callbackDeliveredAt = deliveredAt; }
 
-	public void startBankPayment(String merchantId, String stan, Instant timestamp) {
+	public void startBankPayment(String merchantId, String stan, Instant timestamp, String recipientAccount) {
 		bankMerchantId = merchantId;
+		bankRecipientAccount = recipientAccount;
 		bankStan = stan;
 		bankPspTimestamp = timestamp;
 	}
