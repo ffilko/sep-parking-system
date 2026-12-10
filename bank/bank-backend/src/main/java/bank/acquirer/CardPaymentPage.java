@@ -72,26 +72,14 @@ class CardPaymentPage {
                 .location(URI.create("/pay/" + id)).build();
     }
 
+    // Only an undecided payment gets here: PaymentPageController sends a decided one back to the PSP.
     private ResponseEntity<String> render(AcquirerPayment payment, Map<String, String> errors, HttpStatus formStatus) {
-        var view = switch (service.status(payment).status()) {
-            case "SUCCESS" -> new View(HttpStatus.OK, "Plaćanje je potvrđeno",
-                    "Status parking sesije možeš da proveriš na svom nalogu.", "success", "✓");
-            case "FAILED" -> new View(HttpStatus.OK, "Plaćanje je odbijeno",
-                    "Parking sesija nije aktivirana.", "failed", "!");
-            case "EXPIRED" -> new View(HttpStatus.GONE, "Zahtev za plaćanje je istekao",
-                    "Vrati se na parking servis ako želiš da napraviš novi nalog.", "expired", "!");
-            default -> new View(formStatus, "Plaćanje karticom",
-                    "Unesi podatke sa svoje kartice. Imaš jedan pokušaj plaćanja.", "pending", "");
-        };
         String amount = money(payment.quote().amountRsd().toPlainString());
-        String mark = view.mark().isEmpty() ? "" :
-                "<span class=\"status-mark\" aria-hidden=\"true\">" + view.mark() + "</span>";
         String original = "RSD".equals(payment.currency()) ? "" : "<div><dt>Iznos naloga</dt><dd>"
                 + money(payment.amount().toPlainString()) + " " + HtmlUtils.htmlEscape(payment.currency())
                 + "</dd></div>";
-        String formArea = view.style().equals("pending") ? form(payment, errors, amount) : "";
 
-        return ResponseEntity.status(view.httpStatus()).cacheControl(CacheControl.noStore())
+        return ResponseEntity.status(formStatus).cacheControl(CacheControl.noStore())
                 .header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
                 .header("Referrer-Policy", "no-referrer")
                 .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
@@ -99,7 +87,7 @@ class CardPaymentPage {
                         <!doctype html>
                         <html lang="sr-Latn"><head><meta charset="UTF-8">
                         <meta name="viewport" content="width=device-width, initial-scale=1">
-                        <title>%s · Parking banka</title>
+                        <title>Plaćanje karticom · Parking banka</title>
                         <link rel="stylesheet" href="/checkout.css">
                         <link rel="stylesheet" href="/card-checkout.css"></head>
                         <body>
@@ -107,8 +95,9 @@ class CardPaymentPage {
                             <span class="site-mark" aria-hidden="true">P</span><strong>Parking banka</strong>
                           </div></header>
                           <main class="checkout">
-                            <section class="payment-card %s" aria-labelledby="payment-title">
-                              <header class="payment-heading">%s<h1 id="payment-title">%s</h1><p>%s</p></header>
+                            <section class="payment-card pending" aria-labelledby="payment-title">
+                              <header class="payment-heading"><h1 id="payment-title">Plaćanje karticom</h1>
+                                <p>Unesi podatke sa svoje kartice. Imaš jedan pokušaj plaćanja.</p></header>
                               <dl class="payment-details">
                                 <div><dt>Primalac</dt><dd>%s</dd></div>
                                 <div><dt>Iznos</dt><dd class="amount">%s <span>RSD</span></dd></div>
@@ -119,8 +108,8 @@ class CardPaymentPage {
                             </section>
                           </main>
                         </body></html>
-                        """.formatted(view.title(), view.style(), mark, view.title(), view.description(),
-                        HtmlUtils.htmlEscape(properties.recipient()), amount, original, formArea,
+                        """.formatted(HtmlUtils.htmlEscape(properties.recipient()), amount, original,
+                        form(payment, errors, amount),
                         HtmlUtils.htmlEscape(returnLink.to(payment))));
     }
 
@@ -168,5 +157,4 @@ class CardPaymentPage {
         return plain.replace('.', ',');
     }
 
-    private record View(HttpStatus httpStatus, String title, String description, String style, String mark) {}
 }

@@ -321,7 +321,7 @@ class CardPaymentsDatabaseTest {
     }
 
     @Test
-    void aSubmittedFormChargesOnceAndShowsTheResult() throws Exception {
+    void aSubmittedFormChargesOnceAndSendsTheBuyerBackThroughThePsp() throws Exception {
         var card = newCard("100.00");
         UUID payment = newPayment("10.00", null, 600);
 
@@ -332,7 +332,7 @@ class CardPaymentsDatabaseTest {
         assertEquals("/pay/" + payment, first.headers().firstValue("Location").orElseThrow());
         assertEquals(303, second.statusCode());
         var result = get("/pay/" + payment);
-        assertTrue(result.body().contains("Plaćanje je potvrđeno"));
+        assertTrue(result.body().contains("http-equiv=\"refresh\" content=\"0;url=" + pspReturn(payment) + "\""));
         assertFalse(result.body().contains("<form"));
         assertEquals(new BigDecimal("90.00"), card.balance());
     }
@@ -344,7 +344,7 @@ class CardPaymentsDatabaseTest {
         UUID qr = newPayment("10.00", qrContent("10.00"), 600);
 
         assertEquals(303, submit(expired, card.form()).statusCode());
-        assertEquals(410, get("/pay/" + expired).statusCode());
+        assertTrue(get("/pay/" + expired).body().contains("content=\"0;url=" + pspReturn(expired) + "\""));
         assertEquals(404, submit(qr, card.form()).statusCode());
         assertTrue(get("/pay/" + qr).body().contains("data:image/png;base64,"));
         assertEquals(new BigDecimal("100.00"), card.balance());
@@ -390,6 +390,10 @@ class CardPaymentsDatabaseTest {
         return send(HttpRequest.newBuilder(address("/pay/" + payment))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(body)));
+    }
+
+    private static String pspReturn(UUID payment) {
+        return context.getBean(PspReturnLink.class).to(context.getBean(AcquirerPaymentService.class).get(payment));
     }
 
     private static URI address(String path) {

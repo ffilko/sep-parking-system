@@ -122,7 +122,7 @@ sequenceDiagram
     B->>B: pronađi račun po HMAC-u PAN-a, proveri datum i CVV
     B->>B: zaključaj račun, rezerviši sredstva
     B->>B: upiši ishod, GLOBAL_TRANSACTION_ID i vreme odluke
-    B-->>K: 303, pa stranica sa ishodom
+    B-->>K: 303 na /pay/{paymentId}; za donetu odluku banka ne prikazuje stranicu
 
     Note over SB,PB: Stavka 6: ishod do PSP-a i parkinga (asinhrono)
     B->>SB: POST /api/bank/payment-status (status, STAN, GLOBAL_TRANSACTION_ID, ACQUIRER_TIMESTAMP)
@@ -141,8 +141,8 @@ sequenceDiagram
     end
     PB-->>SB: 200
 
-    K->>B: „Vrati se na parking nalog“
-    B-->>K: link ka PSP-u
+    K->>B: GET /pay/{paymentId}
+    B-->>K: stranica koja odmah preusmerava na PSP (PSP_TRANSACTION_ID iz zahteva iz stavke 2)
     K->>SB: GET /api/public/payments/{id}/parking-return
     opt ishod još nije stigao
         SB->>B: odmah proveri status
