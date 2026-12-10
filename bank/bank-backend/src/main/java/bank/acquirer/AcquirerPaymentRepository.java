@@ -23,7 +23,7 @@ class AcquirerPaymentRepository {
             row.getTimestamp("expires_at").toInstant(), PaymentMethod.valueOf(row.getString("payment_method")),
             row.getString("qr_content"),
             new ExchangeRates.Quote(row.getBigDecimal("amount_rsd"), row.getBigDecimal("exchange_rate"),
-                    row.getString("exchange_source"), publishedAt(row)));
+                    row.getString("exchange_source"), publishedAt(row)), row.getString("recipient_account"));
 
     private static Instant publishedAt(ResultSet row) throws SQLException {
         OffsetDateTime value = row.getObject("exchange_published_at", OffsetDateTime.class);
@@ -82,13 +82,14 @@ class AcquirerPaymentRepository {
         jdbc.sql("""
                 INSERT INTO acquirer_payments
                     (id, psp_transaction_id, merchant_id, stan, psp_timestamp, amount, currency, expires_at, payment_method, qr_content,
-                     amount_rsd, exchange_rate, exchange_source, exchange_published_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     amount_rsd, exchange_rate, exchange_source, exchange_published_at, recipient_account)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """).params(payment.id(), payment.pspTransactionId(), payment.merchantId(), payment.stan(),
                 Timestamp.from(payment.pspTimestamp()), payment.amount(), payment.currency(),
                 Timestamp.from(payment.expiresAt()), payment.method().name(), payment.qrContent(), payment.quote().amountRsd(),
                 payment.quote().rate(), payment.quote().source(),
-                payment.quote().publishedAt() == null ? null : Timestamp.from(payment.quote().publishedAt())).update();
+                payment.quote().publishedAt() == null ? null : Timestamp.from(payment.quote().publishedAt()),
+                payment.recipientAccount()).update();
     }
 }

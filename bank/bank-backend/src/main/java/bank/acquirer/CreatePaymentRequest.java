@@ -18,4 +18,5 @@ record CreatePaymentRequest(@NotNull UUID pspTransactionId,
                             @NotNull @DecimalMin("0.01") @Digits(integer = 12, fraction = 2) BigDecimal amount,
                             @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency,
                             @NotNull Instant expiresAt,
-                            @NotBlank String method) {}
+                            @NotBlank String method,
+                            String recipientAccount) {}

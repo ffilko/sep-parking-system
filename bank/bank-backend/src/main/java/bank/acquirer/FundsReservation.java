@@ -48,6 +48,13 @@ class FundsReservation {
                 UPDATE bank_accounts SET available_rsd = available_rsd - ?
                 WHERE id = ? AND available_rsd >= ?
                 """).params(amount, accountId, amount).update() == 1;
+        if (reserved && payment.recipientAccount() != null) {
+            jdbc.sql("""
+                    INSERT INTO merchant_account_balances (account_number, received_rsd) VALUES (?, ?)
+                    ON CONFLICT (account_number) DO UPDATE
+                    SET received_rsd = merchant_account_balances.received_rsd + EXCLUDED.received_rsd
+                    """).params(payment.recipientAccount(), amount).update();
+        }
         var result = new PaymentResult(accountId, UUID.randomUUID(), reserved ? "SUCCESS" : "FAILED", now);
         jdbc.sql("""
                 INSERT INTO payment_results

@@ -8,12 +8,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -56,20 +58,25 @@ class AcquirerPaymentService {
         if (!expiresAt.isAfter(now) || !expiresAt.isAfter(timestamp)) {
             throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
         }
+        String recipientAccount = request.recipientAccount();
+        if (recipientAccount == null || !recipientAccount.matches("[0-9]{18}")
+                || !new BigInteger(recipientAccount).mod(BigInteger.valueOf(97)).equals(BigInteger.ONE)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid recipient account");
+        }
         var quote = exchangeRates.quote(request.amount(), request.currency());
-        String content = method == PaymentMethod.QR ? qrContent(quote.amountRsd(), now) : null;
+        String content = method == PaymentMethod.QR ? qrContent(recipientAccount, quote.amountRsd(), now) : null;
         if (!expiresAt.isAfter(clock.instant())) {
             throw new ResponseStatusException(HttpStatus.GONE, "Payment request expired");
         }
         payments.insertIfAbsent(new AcquirerPayment(UUID.randomUUID(), request.pspTransactionId(),
                 request.merchantId(), request.stan(), timestamp, request.amount(), request.currency(),
-                expiresAt, method, content, quote));
+                expiresAt, method, content, quote, recipientAccount));
         return matching(payments.findByPspTransaction(request.pspTransactionId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Bank trace already exists")),
                 request, method, timestamp, expiresAt);
     }
 
-    private String qrContent(BigDecimal amountRsd, Instant now) {
+    private String qrContent(String recipientAccount, BigDecimal amountRsd, Instant now) {
         LocalDate date = LocalDate.ofInstant(now, ZoneId.of("Europe/Belgrade"));
         int number = payments.nextReferenceNumber(properties.terminalId(), date);
 
@@ -78,7 +85,7 @@ class AcquirerPaymentService {
         }
         String reference = String.format(Locale.ROOT, "%s%02d%03d%06d",
                 properties.terminalId(), date.getYear() % 100, date.getDayOfYear(), number);
-        return codec.encode(new IpsQrPayload(properties.account(), properties.recipient(),
+        return codec.encode(new IpsQrPayload(recipientAccount, properties.recipient(),
                 amountRsd, properties.paymentCode(), properties.merchantCategory(),
                 reference, "Parking"));
     }
@@ -107,7 +114,7 @@ class AcquirerPaymentService {
         if (!payment.merchantId().equals(request.merchantId()) || !payment.stan().equals(request.stan())
                 || !payment.pspTimestamp().equals(timestamp) || !payment.expiresAt().equals(expiresAt)
                 || payment.amount().compareTo(request.amount()) != 0 || !payment.currency().equals(request.currency())
-                || payment.method() != method) {
+                || payment.method() != method || !Objects.equals(payment.recipientAccount(), request.recipientAccount())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment request data changed");
         }
         return payment;
