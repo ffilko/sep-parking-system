@@ -97,7 +97,7 @@ sequenceDiagram
     PF->>PB: POST /api/parking-orders/{id}/payment
 
     Note over PB,SB: Stavka 1: inicijalizacija transakcije
-    PB->>SB: POST /api/payments/init (iznos, valuta, MERCHANT_ORDER_ID, vreme)
+    PB->>SB: POST /api/payments/init (MERCHANT_ID i API ključ u zaglavljima, iznos, valuta, MERCHANT_ORDER_ID, vreme)
     SB->>SB: proveri API ključ, sačuvaj transakciju (CREATED, rok 15 min)
     SB-->>PB: transactionId, paymentUrl
     PB-->>PF: paymentUrl
@@ -122,7 +122,7 @@ sequenceDiagram
     B->>B: pronađi račun po HMAC-u PAN-a, proveri datum i CVV
     B->>B: zaključaj račun, rezerviši sredstva
     B->>B: upiši ishod, GLOBAL_TRANSACTION_ID i vreme odluke
-    B-->>K: 303 na /pay/{paymentId}; za donetu odluku banka ne prikazuje stranicu
+    B-->>K: 303 na /pay/{paymentId}, za donetu odluku banka ne prikazuje stranicu
 
     Note over SB,PB: Stavka 6: ishod do PSP-a i parkinga (asinhrono)
     B->>SB: POST /api/bank/payment-status (status, STAN, GLOBAL_TRANSACTION_ID, ACQUIRER_TIMESTAMP)
