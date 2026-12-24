@@ -30,3 +30,25 @@ Ako istovremeno pokrećeš ceo sistem i lokalni Crypto backend, koristi oba
 
 Flyway čita src/main/resources/db/migration. Hibernate proverava šemu
 pri pokretanju (validate). Poslovne tabele se dodaju verzionisanim migracijama.
+
+## Integracioni test repozitorijuma
+
+CryptoDatabaseTest se pokreće samo kada postoji CRYPTO_TEST_DB_URL.
+Koristi zasebnu praznu PostgreSQL bazu crypto_test_db. Flyway migracije ostaju u
+testnoj bazi, dok se probni podaci poništavaju na kraju transakcije.
+
+Iz crypto/crypto-backend u PowerShell-u, uz pokrenut Docker i JDK 25:
+
+```powershell
+$env:CRYPTO_TEST_DB_PASSWORD = [guid]::NewGuid().ToString('N')
+$testDb = docker run --rm -d -e "POSTGRES_PASSWORD=$env:CRYPTO_TEST_DB_PASSWORD" -e POSTGRES_DB=crypto_test_db --tmpfs /var/lib/postgresql -p 127.0.0.1::5432 postgres:18
+if ($LASTEXITCODE -ne 0) { throw "PostgreSQL nije pokrenut" }
+try {
+    $address = docker port $testDb 5432/tcp
+    $env:CRYPTO_TEST_DB_URL = "jdbc:postgresql://$address/crypto_test_db"
+    .\mvnw.cmd test
+} finally {
+    docker stop $testDb
+    Remove-Item Env:CRYPTO_TEST_DB_URL, Env:CRYPTO_TEST_DB_PASSWORD
+}
+```

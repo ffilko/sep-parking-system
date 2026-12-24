@@ -1,0 +1,105 @@
+package crypto;
+
+import crypto.audit.CryptoPaymentEvent;
+import crypto.audit.CryptoPaymentEventRepository;
+import crypto.blockchain.CryptoTransaction;
+import crypto.blockchain.CryptoTransactionRepository;
+import crypto.blockchain.CryptoTransactionStatus;
+import crypto.merchant.CryptoMerchant;
+import crypto.merchant.CryptoMerchantRepository;
+import crypto.outbox.OutboxEvent;
+import crypto.outbox.OutboxEventRepository;
+import crypto.payment.CryptoPayment;
+import crypto.payment.CryptoPaymentRepository;
+import crypto.payment.CryptoPaymentStatus;
+import jakarta.persistence.EntityManagerFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+// Flyway runs before the test transaction. Use a dedicated, empty PostgreSQL database.
+@EnabledIfEnvironmentVariable(named = "CRYPTO_TEST_DB_URL", matches = ".+")
+class CryptoDatabaseTest {
+
+    @Test
+    void persistsAndReloadsCheckoutWithRelatedEvents() {
+        String url = System.getenv("CRYPTO_TEST_DB_URL");
+        assertTrue(url.matches("jdbc:postgresql://[^/]+/crypto_test_db"), "Use crypto_test_db");
+        try (var context = SpringApplication.run(CryptoApplication.class,
+                "--spring.main.web-application-type=none",
+                "--spring.datasource.url=" + url,
+                "--spring.datasource.username=" + System.getenv().getOrDefault("CRYPTO_TEST_DB_USER", "postgres"),
+                "--spring.datasource.password=" + System.getenv().getOrDefault("CRYPTO_TEST_DB_PASSWORD", ""))) {
+            var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            transaction.executeWithoutResult(status -> {
+                status.setRollbackOnly();
+                checkRepositories(context);
+            });
+        }
+    }
+
+    private void checkRepositories(ApplicationContext context) {
+        var merchants = context.getBean(CryptoMerchantRepository.class);
+        var payments = context.getBean(CryptoPaymentRepository.class);
+        var transfers = context.getBean(CryptoTransactionRepository.class);
+        var events = context.getBean(CryptoPaymentEventRepository.class);
+        var outbox = context.getBean(OutboxEventRepository.class);
+        var em = SharedEntityManagerCreator.createSharedEntityManager(context.getBean(EntityManagerFactory.class));
+        var page = PageRequest.of(0, 10);
+        var now = Instant.now();
+        var later = now.plusSeconds(600);
+        var merchant = merchants.save(new CryptoMerchant("PARKING", "Parking", "0x" + "1".repeat(40), 11155111));
+        var quote = new CryptoPayment.Quote(new BigDecimal("240.00"), "RSD", new BigDecimal("240000"),
+                "TEST", now, new BigInteger("1000000000000000"), now.plusSeconds(300));
+        var payment = payments.save(new CryptoPayment(merchant, UUID.randomUUID(), UUID.randomUUID(),
+                "a".repeat(64), quote, 2));
+        String hash = "0x" + "B".repeat(64);
+        var transfer = transfers.save(new CryptoTransaction(payment, hash));
+        events.save(new CryptoPaymentEvent(payment, "PAYMENT_CREATED", null, null));
+        var message = outbox.save(new OutboxEvent(payment, "TEST_EVENT", "{\"test\": true}"));
+        em.flush();
+        em.clear();
+
+        var id = payment.getId();
+        assertEquals(merchant.getId(), merchants.findByMerchantId("PARKING").orElseThrow().getId());
+        assertTrue(merchants.findByMerchantIdAndActiveTrue("PARKING").isPresent());
+        var loaded = payments.findForUpdate(id).orElseThrow();
+        assertEquals(merchant.getWalletAddress(), loaded.getMerchant().getWalletAddress());
+        assertEquals(quote.expectedAmountWei(), loaded.getExpectedAmountWei());
+        assertEquals(id, payments.findByAttemptId(payment.getAttemptId()).orElseThrow().getId());
+        assertEquals(id, payments.findByPaymentReference(payment.getPaymentReference()).orElseThrow().getId());
+        assertEquals(id, payments.findByCheckoutTokenHash(payment.getCheckoutTokenHash()).orElseThrow().getId());
+        assertEquals(id, payments.findFirstByPspTransactionIdOrderByCreatedAtDescIdDesc(
+                payment.getPspTransactionId()).orElseThrow().getId());
+        assertTrue(payments.dueForExpiry(now, page).isEmpty());
+        assertEquals(List.of(id), payments.dueForExpiry(later, page));
+
+        var found = transfers.findByChainIdAndTransactionHash(11155111, hash).orElseThrow();
+        assertEquals(transfer.getId(), found.getId());
+        assertEquals(List.of(found), transfers.findByPaymentIdOrderByDetectedAtAscIdAsc(id));
+        assertEquals(List.of(found), transfers.findByStatusOrderByDetectedAtAscIdAsc(
+                CryptoTransactionStatus.PENDING, page));
+        var event = events.findByPaymentIdOrderByCreatedAtAscIdAsc(id, page).getFirst();
+        assertNull(event.getPreviousStatus());
+        assertEquals(CryptoPaymentStatus.WAITING_FOR_PAYMENT, event.getNewStatus());
+
+        assertTrue(outbox.dueForDelivery(now.minusSeconds(1), page).isEmpty());
+        assertEquals(List.of(message.getId()), outbox.dueForDelivery(later, page));
+        var due = outbox.findDueForUpdate(message.getId(), later).orElseThrow();
+        assertEquals(message.getPayload(), due.getPayload());
+        assertNull(due.getProcessedAt());
+    }
+}
