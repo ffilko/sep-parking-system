@@ -5,7 +5,10 @@ import crypto.audit.CryptoPaymentEventRepository;
 import crypto.blockchain.CryptoTransaction;
 import crypto.blockchain.CryptoTransactionRepository;
 import crypto.blockchain.CryptoTransactionStatus;
+import crypto.common.ApiException;
 import crypto.merchant.CryptoMerchant;
+import crypto.merchant.CryptoMerchantInitializer;
+import crypto.merchant.CryptoMerchantService;
 import crypto.merchant.CryptoMerchantRepository;
 import crypto.outbox.OutboxEvent;
 import crypto.outbox.OutboxEventRepository;
@@ -15,7 +18,9 @@ import crypto.payment.CryptoPaymentStatus;
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.SpringApplication;
+import org.springframework.http.HttpStatus;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -40,6 +45,7 @@ class CryptoDatabaseTest {
         assertTrue(url.matches("jdbc:postgresql://[^/]+/crypto_test_db"), "Use crypto_test_db");
         try (var context = SpringApplication.run(CryptoApplication.class,
                 "--spring.main.web-application-type=none",
+                "--crypto.merchant-wallet=0x" + "2".repeat(40),
                 "--spring.datasource.url=" + url,
                 "--spring.datasource.username=" + System.getenv().getOrDefault("CRYPTO_TEST_DB_USER", "postgres"),
                 "--spring.datasource.password=" + System.getenv().getOrDefault("CRYPTO_TEST_DB_PASSWORD", ""))) {
@@ -47,8 +53,33 @@ class CryptoDatabaseTest {
             transaction.executeWithoutResult(status -> {
                 status.setRollbackOnly();
                 checkRepositories(context);
+                checkParkingMerchant(context);
             });
         }
+    }
+
+    private void checkParkingMerchant(ApplicationContext context) {
+        var service = context.getBean(CryptoMerchantService.class);
+        var initializer = context.getBean(CryptoMerchantInitializer.class);
+        var merchants = context.getBean(CryptoMerchantRepository.class);
+        var args = new DefaultApplicationArguments();
+        String id = "PARKING_SERVICE";
+        var parking = service.requireActive(id);
+        assertEquals("Parking Service", parking.getName());
+        assertEquals("0x" + "2".repeat(40), parking.getWalletAddress());
+        assertEquals(11155111L, parking.getChainId());
+        initializer.run(args);
+        assertEquals(parking.getId(), service.requireActive(id).getId());
+
+        var em = SharedEntityManagerCreator.createSharedEntityManager(context.getBean(EntityManagerFactory.class));
+        em.createQuery("update CryptoMerchant set active = false where merchantId = :id")
+                .setParameter("id", id).executeUpdate();
+        em.clear();
+        initializer.run(args);
+        assertFalse(merchants.findByMerchantId(id).orElseThrow().isActive());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiException.class, () -> service.requireActive(id)).getStatus());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ApiException.class, () -> service.requireActive("UNKNOWN")).getStatus());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ApiException.class, () -> service.requireActive(" ")).getStatus());
     }
 
     private void checkRepositories(ApplicationContext context) {
