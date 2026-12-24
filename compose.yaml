@@ -25,11 +25,13 @@ services:
   db:
     image: postgres:18
     environment:
+      CRYPTO_DB_PASSWORD: ${CRYPTO_DB_PASSWORD:-}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PARKING_DB_PASSWORD: ${PARKING_DB_PASSWORD:?Set PARKING_DB_PASSWORD in .env}
       PSP_DB_PASSWORD: ${PSP_DB_PASSWORD:?Set PSP_DB_PASSWORD in .env}
       BANK_DB_PASSWORD: ${BANK_DB_PASSWORD:?Set BANK_DB_PASSWORD in .env}
     volumes:
+      - ./docker/init-crypto.sql:/docker-entrypoint-initdb.d/20-crypto.sql:ro
       - postgres-data:/var/lib/postgresql
       - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/10-sep.sql:ro
     healthcheck:
