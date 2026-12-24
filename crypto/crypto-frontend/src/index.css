@@ -1,0 +1,37 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0 16px;
+  font-family: system-ui, sans-serif;
+  background: #f4f5f7;
+  color: #1f2d3d;
+}
+
+.card {
+  max-width: 420px;
+  margin: 60px auto;
+  padding: 24px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
+}
+
+.network {
+  color: #4655a3;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+h1 {
+  margin: 8px 0;
+  font-size: 1.625rem;
+}
+
+p {
+  margin: 0;
+  color: #526175;
+  line-height: 1.5;
+}
