@@ -1,8 +1,13 @@
+import { CheckoutButton, CheckoutPage, StatusMessage } from '../components/CheckoutPage.jsx'
+
 export default function PaymentExpiredPage() {
   return (
-    <>
-      <h1>Payment expiry</h1>
-      <p>If your payment link has expired, return to your parking order to request a new one.</p>
-    </>
+    <CheckoutPage
+      title="Payment expiry"
+      description="If your link has expired, request a new one from your parking order."
+    >
+      <StatusMessage>The expiry time is unavailable.</StatusMessage>
+      <CheckoutButton to="/">Back to Crypto Checkout</CheckoutButton>
+    </CheckoutPage>
   )
 }

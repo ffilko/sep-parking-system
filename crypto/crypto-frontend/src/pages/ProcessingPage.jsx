@@ -1,8 +1,13 @@
+import { CheckoutButton, CheckoutPage, StatusMessage } from '../components/CheckoutPage.jsx'
+
 export default function ProcessingPage() {
   return (
-    <>
-      <h1>Payment confirmation</h1>
-      <p>Confirmation status is unavailable. Check your wallet activity before sending another payment.</p>
-    </>
+    <CheckoutPage
+      title="Payment confirmation"
+      description="Check your wallet activity before sending another payment."
+    >
+      <StatusMessage>Confirmation status is unavailable.</StatusMessage>
+      <CheckoutButton to="/">Back to Crypto Checkout</CheckoutButton>
+    </CheckoutPage>
   )
 }

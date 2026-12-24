@@ -1,11 +1,12 @@
-import { Link } from 'react-router-dom'
+import { CheckoutButton, CheckoutPage } from '../components/CheckoutPage.jsx'
 
 export default function NotFoundPage() {
   return (
-    <>
-      <h1>Page not found</h1>
-      <p>Check the link or open the payment page from your parking order.</p>
-      <Link to="/">Back to Crypto Checkout</Link>
-    </>
+    <CheckoutPage
+      title="Page not found"
+      description="Check the link or open the payment page from your parking order."
+    >
+      <CheckoutButton to="/">Back to Crypto Checkout</CheckoutButton>
+    </CheckoutPage>
   )
 }

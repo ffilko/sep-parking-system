@@ -1,8 +1,13 @@
+import { CheckoutButton, CheckoutPage, StatusMessage } from '../components/CheckoutPage.jsx'
+
 export default function CryptoPaymentPage() {
   return (
-    <>
-      <h1>Pay with Ethereum</h1>
-      <p>Payment details are not available yet. No wallet connection is required at this stage.</p>
-    </>
+    <CheckoutPage
+      title="Pay with Ethereum"
+      description="Open the payment link from your parking order to review the amount and recipient."
+    >
+      <StatusMessage>Payment details are unavailable.</StatusMessage>
+      <CheckoutButton to="/">Back to Crypto Checkout</CheckoutButton>
+    </CheckoutPage>
   )
 }

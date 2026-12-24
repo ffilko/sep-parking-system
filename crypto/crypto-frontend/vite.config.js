@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const proxyTarget = process.env.SEP_PROXY_TARGET ?? 'http://127.0.0.1:8446'
 const pfx = process.env.SEP_TLS_PFX
 
 export default defineConfig({
@@ -15,8 +16,13 @@ export default defineConfig({
       https: { pfx: readFileSync(pfx), passphrase: process.env.SEP_TLS_PASSWORD },
     } : {}),
     proxy: {
+      '^/api/health$': {
+        target: proxyTarget,
+        changeOrigin: true,
+        rewrite: () => '/actuator/health',
+      },
       '/api': {
-        target: process.env.SEP_PROXY_TARGET ?? 'http://127.0.0.1:8446',
+        target: proxyTarget,
         changeOrigin: true,
       },
     },

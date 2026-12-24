@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom'
+import CheckoutLayout from './components/CheckoutLayout.jsx'
 import HomePage from './pages/HomePage.jsx'
 import CryptoPaymentPage from './pages/CryptoPaymentPage.jsx'
 import ProcessingPage from './pages/ProcessingPage.jsx'
@@ -8,8 +9,7 @@ import NotFoundPage from './pages/NotFoundPage.jsx'
 
 export default function App() {
   return (
-    <main className="card">
-      <div className="network">Ethereum Sepolia</div>
+    <CheckoutLayout>
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/pay/:token">
@@ -20,6 +20,6 @@ export default function App() {
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-    </main>
+    </CheckoutLayout>
   )
 }
