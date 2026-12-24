@@ -108,9 +108,9 @@ sequenceDiagram
     SF->>SB: POST /api/public/payments/{id}/method (CARD)
 
     Note over SB,B: Stavke 2 i 3: PAYMENT_ID i PAYMENT_URL
-    SB->>SB: generiši STAN i PSP_TIMESTAMP (IN_PROGRESS)
-    SB->>B: POST /api/acquirer/payments (MERCHANT_ID, iznos, valuta, STAN, PSP_TIMESTAMP, rok, metod)
-    B->>B: proveri ključ i trgovca, preračunaj u RSD, sačuvaj zahtev
+    SB->>SB: generiši STAN i PSP_TIMESTAMP, sačuvaj račun primaoca iz profila (IN_PROGRESS)
+    SB->>B: POST /api/acquirer/payments (MERCHANT_ID, iznos, valuta, STAN, PSP_TIMESTAMP, rok, metod, recipientAccount)
+    B->>B: proveri ključ i trgovca, odredi iznos u RSD, sačuvaj zahtev i račun primaoca
     B-->>SB: PAYMENT_ID, PAYMENT_URL
     SB-->>SF: PAYMENT_URL
     SF->>B: preusmeravanje na GET /pay/{paymentId}
@@ -120,7 +120,7 @@ sequenceDiagram
     K->>B: POST /pay/{paymentId} (PAN, MM/YY, CVV, ime)
     B->>B: zaključaj zahtev, proveri rok i formu (Luhn, datum)
     B->>B: pronađi račun po HMAC-u PAN-a, proveri datum i CVV
-    B->>B: zaključaj račun, rezerviši sredstva
+    B->>B: zaključaj račun, pri uspehu rezerviši sredstva i evidentiraj priliv primaocu
     B->>B: upiši ishod, GLOBAL_TRANSACTION_ID i vreme odluke
     B-->>K: 303 na /pay/{paymentId}, za donetu odluku banka ne prikazuje stranicu
 
@@ -236,30 +236,59 @@ Klijent može da ažurira svoj profil i URL-ove kroz `/api/client/me`. API klju�
 
 ```mermaid
 sequenceDiagram
-    actor K as Kupac
+    actor K as Kupac u pregledaču
     participant S as PSP
     participant B as Banka
     participant M as Mobilna banka
+    participant P as Parking backend
 
     K->>S: Izaberi QR na PSP stranici
-    S->>B: POST /api/acquirer/payments sa metodom QR
-    B->>B: Odredi iznos u RSD i formiraj IPS sadržaj za primaoca
+    S->>S: Sačuvaj metodu QR i račun primaoca iz profila trgovca
+    S->>B: POST /api/acquirer/payments sa metodom QR i recipientAccount
+    B->>B: Odredi iznos u RSD i sačuvaj zahtev i IPS sadržaj s računom primaoca
     B-->>S: PAYMENT_ID i PAYMENT_URL
     S-->>K: Preusmeri na bankinu QR stranicu
     K->>B: GET /pay/{paymentId}
     B-->>K: IPS QR kod i iznos
     K->>M: Prijava i skeniranje
     M->>B: POST /api/mobile/auth/login
-    M->>B: POST /api/mobile/qr/resolve
+    B-->>M: Token bankarske sesije
+    M->>B: POST /api/mobile/qr/resolve sa tokenom i očitanim sadržajem
+    B->>B: Validiraj IPS sadržaj i pronađi odgovarajući važeći zahtev
     B-->>M: Podaci zahteva i iznos za potvrdu
     K->>M: Potvrdi uplatu
-    M->>B: POST /api/mobile/payments/{id}/confirm
-    B->>B: Proveri rok i rezerviši sredstva na računu prijavljenog korisnika
-    B-->>M: Ishod
-    Note over B,S: Isti asinhroni ishod i periodična provera kao u 2.1
+    M->>B: POST /api/mobile/payments/{id}/confirm sa tokenom i QR sadržajem
+    B->>B: Zaključaj zahtev i proveri sadržaj, prethodni ishod i rok
+    alt Odobreno plaćanje
+        B->>B: Umanji raspoloživi saldo kupca, evidentiraj priliv primaoca i upiši SUCCESS
+    else Nedovoljno sredstava
+        B->>B: Upiši FAILED bez promene salda ili priliva
+    end
+    B-->>M: Sačuvani ishod
+    par Dostava ishoda parkingu
+        opt Direktno javljanje je podešeno
+            B->>S: POST /api/bank/payment-status posle upisa odluke
+        end
+        opt PSP još nema konačan ishod
+            S->>B: Periodična provera statusa
+            B-->>S: Status zahteva
+        end
+        S->>S: Proveri i sačuvaj konačan ishod
+        S->>P: Callback sa ishodom
+        P->>P: Ažuriraj nalog, aktiviraj sesiju samo za SUCCESS
+    and Povratak dok je QR stranica otvorena
+        K->>B: Periodično proveri GET /pay/{paymentId}/qr-status
+        B-->>K: Konačan status
+        K->>B: Ponovo učitaj GET /pay/{paymentId}
+        B-->>K: Automatski povratak preko PSP-a
+        K->>S: GET /api/public/payments/{id}/parking-return
+        S-->>K: Preusmeri na podešenu adresu prema ishodu ili na parking nalog
+    end
 ```
 
-Dinarski iznos i izvor kursa vezuju se za zahtev. Za već dinarski iznos ne treba spoljašnja konverzija. Banka pri potvrdi koristi iznos sačuvan uz zahtev; izmenjeni ili neprepoznati QR sadržaj ne predstavlja odobrenje za plaćanje.
+Dinarski iznos, izvor kursa i račun primaoca vezuju se za zahtev. Za već dinarski iznos nema spoljne konverzije. Promena računa u PSP profilu važi za nova plaćanja, dok započeti zahtev zadržava prethodno sačuvani račun.
+
+Izmenjeni ili neprepoznati QR sadržaj banka odbija. Isti kupac pri ponovljenoj potvrdi dobija sačuvani ishod bez dodatnog knjiženja. Banka ponovo proverava rok nakon zaključavanja računa kupca, a PSP može primiti odluku donesenu pre isteka i nakon isteka roka. Kad banka prijavi `EXPIRED`, PSP šalje parkingu `FAILED`. Povratak pregledača i dostava callbacka odvijaju se nezavisno, pa parking nalog može privremeno prikazati da čeka potvrdu.
 
 ### 2.5 PayPal
 
@@ -592,6 +621,7 @@ erDiagram
         varchar merchant_id UK
         varchar api_key_hash
         varchar callback_secret_encrypted
+        varchar bank_account "račun primaoca iz profila"
         varchar success_url
         varchar failed_url
         varchar error_url
@@ -626,6 +656,7 @@ erDiagram
         timestamptz created_at
         timestamptz expires_at
         varchar bank_merchant_id
+        varchar bank_recipient_account "račun sačuvan pri pokretanju plaćanja"
         varchar bank_stan "STAN"
         timestamptz bank_psp_timestamp "PSP_TIMESTAMP"
         uuid bank_payment_id "PAYMENT_ID"
@@ -716,6 +747,7 @@ erDiagram
         timestamptz expires_at
         varchar payment_method "CARD, QR"
         text qr_content "samo za QR"
+        varchar recipient_account "račun primaoca za ovaj zahtev"
         numeric amount_rsd
         numeric exchange_rate
         varchar exchange_source
@@ -739,9 +771,17 @@ erDiagram
         date reference_date PK
         int last_number
     }
+    merchant_account_balances {
+        varchar account_number PK
+        numeric received_rsd "ukupan evidentirani priliv"
+    }
 ```
 
 U `acquirer_payments` jedinstveni su kombinacija `merchant_id`, `stan`, `psp_timestamp` i popunjene vrednosti `qr_content`.
+
+Uspešno bankarsko plaćanje u istoj transakciji baze umanjuje `bank_accounts.available_rsd` kupca, povećava `merchant_account_balances.received_rsd` za broj iz `acquirer_payments.recipient_account` i upisuje jedan red u `payment_results`. Priliv se vezuje po broju računa. Stari zahtevi nastali pre migracije V9 mogu imati prazan `recipient_account`.
+
+Između `acquirer_payments.recipient_account` i `merchant_account_balances.account_number` postoji logička veza po broju računa. Baza tu nema strani ključ. Red za račun primaoca nastaje pri prvoj uspešnoj uplati, pa zahtev može postojati i pre prvog priliva. `qr_reference_counters` je pomoćna tabela koja čuva poslednji redni broj po terminalu i datumu. Banka taj broj koristi pri formiranju reference u QR sadržaju, bez stranog ključa prema pojedinačnom zahtevu.
 
 ### 4.4 Veze između baza
 
@@ -752,5 +792,6 @@ U `acquirer_payments` jedinstveni su kombinacija `merchant_id`, `stan`, `psp_tim
 | PAYMENT_ID | | `transactions.bank_payment_id` | `acquirer_payments.id` | |
 | STAN i PSP_TIMESTAMP | | `transactions.bank_stan`, `bank_psp_timestamp` | `acquirer_payments.stan`, `psp_timestamp` | |
 | GLOBAL_TRANSACTION_ID | | `transactions.bank_global_transaction_id` | `payment_results.global_transaction_id` | |
+| Račun primaoca | | `clients.bank_account`, `transactions.bank_recipient_account` | `acquirer_payments.recipient_account`, `merchant_account_balances.account_number` | |
 | ID plaćanja kod provajdera | | `provider_payments.provider`, `provider_payments.provider_payment_id` | | Identifikator koji provajder vraća pri kreiranju plaćanja |
 | ID obaveštenja provajdera | | `provider_payment_events.provider`, `provider_payment_events.provider_event_id` | | Identifikator događaja koji provajder šalje PSP-u |
