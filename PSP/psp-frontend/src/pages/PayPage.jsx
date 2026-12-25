@@ -36,7 +36,7 @@ function Checkout({ transactionId }) {
     const chosen = data.methods.find((m) => m.code === methodCode)
 
     async function startPayment() {
-        if (methodCode !== 'QR' && methodCode !== 'CARD') {
+        if (!['QR', 'CARD', 'CRYPTO'].includes(methodCode)) {
             setConfirmed(true)
             return
         }

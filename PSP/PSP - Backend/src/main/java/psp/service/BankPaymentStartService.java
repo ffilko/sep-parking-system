@@ -77,6 +77,11 @@ public class BankPaymentStartService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Transaction does not exist"));
         String reference = payment.getMerchantOrderId();
         boolean legacy = reference.matches("[1-9][0-9]{0,18}");
+        if (payment.getCryptoReference() != null && payment.getPaymentMethod() != null
+                && "CRYPTO".equals(payment.getPaymentMethod().getCode())
+                && (legacy || reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
+            return payment;
+        }
         if (payment.getBankPaymentId() == null || payment.getPaymentMethod() == null
                 || !BANK_METHODS.contains(payment.getPaymentMethod().getCode())
                 || (!legacy && !reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {

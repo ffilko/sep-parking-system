@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [switch]$CryptoOnly,
     [string]$Destination = (Join-Path $PSScriptRoot '../.docker-tls'),
     [ValidateLength(6, 256)]
     [string]$StorePassword = 'sep-local-dev'
@@ -25,7 +26,8 @@ function Invoke-Keytool {
 }
 
 try {
-    foreach ($name in 'parking-backend', 'psp-backend', 'bank-backend', 'web') {
+    $names = if ($CryptoOnly) { 'crypto-backend' } else { 'parking-backend', 'psp-backend', 'bank-backend', 'web' }
+    foreach ($name in $names) {
         $san = "SAN=dns:$name,dns:localhost,ip:127.0.0.1"
         $store = Join-Path $stagingPath "$name.p12"
         $certificate = Join-Path $stagingPath "$name.crt"

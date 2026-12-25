@@ -34,7 +34,7 @@ public class SecurityConfig {
 						.requestMatchers("/api/admin/**").hasRole("SUPER_ADMIN")
 						.requestMatchers("/api/client/**").hasRole("CLIENT")
 						.requestMatchers("/api/payments/init").permitAll()
-						.requestMatchers("/api/bank/payment-status").permitAll()
+						.requestMatchers("/api/bank/payment-status", "/api/crypto/result").permitAll()
 						.requestMatchers("/api/public/**").permitAll()
 						.anyRequest().authenticated())
 				.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
