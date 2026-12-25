@@ -55,6 +55,15 @@ public class OutboxEvent {
         this.payload = payload;
     }
 
+    public void delivered() {
+        processedAt = Instant.now();
+    }
+
+    public void retry() {
+        retryCount++;
+        nextAttemptAt = Instant.now().plusSeconds(Math.min(300, 2L << Math.min(8, retryCount)));
+    }
+
     public UUID getId() {
         return id;
     }

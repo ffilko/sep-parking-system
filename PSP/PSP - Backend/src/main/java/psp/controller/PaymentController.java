@@ -9,6 +9,7 @@ import psp.dto.PaymentInitRequest;
 import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
 import psp.service.PaymentService;
+import psp.service.CryptoPaymentService;
 import psp.service.BankPaymentStartService;
 import jakarta.validation.constraints.NotBlank;
 
@@ -20,7 +21,10 @@ public class PaymentController {
 	private final PaymentService service;
 	private final BankPaymentStartService bankPayments;
 
-	public PaymentController(PaymentService service, BankPaymentStartService bankPayments) {
+	private final CryptoPaymentService crypto;
+
+    public PaymentController(PaymentService service, BankPaymentStartService bankPayments, CryptoPaymentService crypto) {
+        this.crypto = crypto;
 		this.service = service;
 		this.bankPayments = bankPayments;
 	}
@@ -40,10 +44,17 @@ public class PaymentController {
 	@PostMapping("/api/public/payments/{id}/method")
 	public BankPaymentStartService.CheckoutRedirect start(@PathVariable UUID id,
 	                                                     @Valid @RequestBody MethodRequest request) {
-		return bankPayments.start(id, request.method());
+		if ("CRYPTO".equals(request.method())) return crypto.start(id);
+        return bankPayments.start(id, request.method());
 	}
 
-	public record MethodRequest(@NotBlank String method) {}
+	@PostMapping("/api/crypto/result")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void result(@RequestHeader("X-Crypto-Signature") String signature, @RequestBody byte[] payload) {
+        crypto.complete(signature, payload);
+    }
+
+    public record MethodRequest(@NotBlank String method) {}
 
 	@GetMapping("/api/public/payments/{id}/parking-return")
 	public ResponseEntity<Void> parkingReturn(@PathVariable UUID id) {

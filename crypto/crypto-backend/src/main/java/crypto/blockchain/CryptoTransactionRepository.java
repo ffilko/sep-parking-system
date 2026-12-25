@@ -15,6 +15,13 @@ public interface CryptoTransactionRepository extends JpaRepository<CryptoTransac
             """)
     Optional<CryptoTransaction> findByChainIdAndTransactionHash(long chainId, String hash);
 
+    @Query(value = """
+            select id from crypto_transactions
+            where status in ('PENDING','CONFIRMING') and check_after <= now()
+            order by check_after, id limit 10
+            """, nativeQuery = true)
+    List<UUID> dueChecks();
+
     List<CryptoTransaction> findByPaymentIdOrderByDetectedAtAscIdAsc(UUID paymentId);
 
     List<CryptoTransaction> findByStatusOrderByDetectedAtAscIdAsc(CryptoTransactionStatus status, Pageable page);

@@ -115,6 +115,15 @@ public class CryptoPayment {
         this.chainId = merchant.getChainId();
     }
 
+    void transition(CryptoPaymentStatus next) {
+        status = next;
+        if (next == CryptoPaymentStatus.SUCCESS) confirmedAt = Instant.now();
+    }
+
+    public String transferData() {
+        return "0x" + paymentReference.toString().replace("-", "");
+    }
+
     public UUID getId() {
         return id;
     }

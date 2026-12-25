@@ -67,6 +67,26 @@ public class CryptoTransaction {
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
+    @Column(name = "check_after", nullable = false)
+    private Instant checkAfter = Instant.now();
+
+    public void defer(Instant next) {
+        checkAfter = next;
+    }
+
+    public void record(SepoliaClient.Evidence evidence, CryptoTransactionStatus result) {
+        status = result;
+        if (evidence == null) return;
+        senderAddress = evidence.sender();
+        recipientAddress = evidence.recipient();
+        receivedAmountWei = evidence.value();
+        blockNumber = evidence.blockNumber();
+        blockHash = evidence.blockHash();
+        blockTimestamp = evidence.timestamp();
+        confirmations = evidence.confirmations();
+        if (result == CryptoTransactionStatus.CONFIRMED) confirmedAt = Instant.now();
+    }
+
     protected CryptoTransaction() {}
 
     public CryptoTransaction(CryptoPayment payment, String transactionHash) {

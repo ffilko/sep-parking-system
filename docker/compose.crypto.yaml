@@ -1,0 +1,67 @@
+services:
+  psp-backend:
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC
+      PSP_CRYPTO_INITIALIZE_PARKING: "true"
+      PSP_CRYPTO_URL: https://crypto-backend:8446
+      PSP_CRYPTO_FRONTEND: https://localhost:5176
+      PSP_CRYPTO_TRUSTSTORE: /tls/crypto-truststore.p12
+      PSP_CRYPTO_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      CRYPTO_PSP_SHARED_SECRET: ${CRYPTO_PSP_SHARED_SECRET:?Configure the Crypto PSP key}
+    volumes:
+      - ./.docker-tls-crypto/truststore.p12:/tls/crypto-truststore.p12:ro
+
+  crypto-backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      args:
+        APP_DIR: crypto/crypto-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: ./crypto/crypto-backend/.env.crypto
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_KEYSTORE: file:/tls/server.p12
+      SERVER_SSL_KEYSTORETYPE: PKCS12
+      SERVER_SSL_KEYSTOREPASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      CRYPTO_SERVER_PORT: "8446"
+      CRYPTO_SERVER_ADDRESS: 0.0.0.0
+      CRYPTO_DB_URL: jdbc:postgresql://db:5432/crypto_db
+      CRYPTO_DB_PASSWORD: ${CRYPTO_DB_PASSWORD:?Configure Crypto database}
+      CRYPTO_PSP_URL: https://psp-backend:8443
+      CRYPTO_PSP_SHARED_SECRET: ${CRYPTO_PSP_SHARED_SECRET:?Configure the Crypto PSP key}
+      CRYPTO_TRUSTSTORE: /tls/truststore.p12
+      CRYPTO_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      CRYPTO_FRONTEND_URL: https://localhost:5176
+    volumes:
+      - ./.docker-tls-crypto/crypto-backend.p12:/tls/server.p12:ro
+      - ./.docker-tls/truststore.p12:/tls/truststore.p12:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8446'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  crypto-frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      args:
+        APP_DIR: crypto/crypto-frontend
+    depends_on:
+      crypto-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5176:5176"
+    environment:
+      SEP_LISTEN_HOST: 0.0.0.0
+      SEP_PROXY_TARGET: https://crypto-backend:8446
+      SEP_TLS_PFX: /tls/web.p12
+      SEP_TLS_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
+      NODE_EXTRA_CA_CERTS: /tls/backend.crt
+    volumes:
+      - ./.docker-tls/web.p12:/tls/web.p12:ro
+      - ./.docker-tls-crypto/crypto-backend.crt:/tls/backend.crt:ro

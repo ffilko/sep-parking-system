@@ -132,7 +132,55 @@ h1 {
   font-size: .875rem;
 }
 
+.quote {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .875rem 1rem;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.quote dt { color: var(--muted); }
+.quote dd { margin: 0; text-align: right; }
+.quote a, .cancel { color: var(--brand); }
+.cancel {
+  width: 100%;
+  margin-top: .75rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: .5rem;
+  font: inherit;
+}
+
 @media (max-width: 360px) {
   .site-header-inner { gap: .375rem; font-size: .875rem; }
   .network { font-size: .75rem; padding-inline: .375rem; }
 }
+
+.wallet-choice {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: .5rem;
+  margin-top: 1.25rem;
+  padding: .875rem;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+  font-size: .875rem;
+}
+.wallet-choice label { font-weight: 600; }
+.wallet-choice button {
+  background: none;
+  padding: 0;
+  border: none;
+  color: var(--brand);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wallet-choice :is(output, select) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+  font-family: monospace;
+  color: var(--muted);
+}
+.wallet-choice select { padding: .5rem; }

@@ -55,6 +55,36 @@ public class Transaction {
 
 	private Instant bankPspTimestamp;
 	private UUID bankPaymentId;
+
+    @Column(unique = true)
+    private UUID cryptoReference;
+
+    @Column(length = 66)
+    private String cryptoHash;
+
+    @Column(length = 42)
+    private String cryptoRecipient;
+    @Column(length = 78)
+    private String cryptoWei;
+    private Integer cryptoRequired;
+    private Instant cryptoExpiresAt;
+
+    public void recordQuote(String recipient, String wei, int required, Instant expiresAt) {
+        cryptoRecipient = recipient;
+        cryptoWei = wei;
+        cryptoRequired = required;
+        cryptoExpiresAt = expiresAt;
+    }
+
+    public String getCryptoRecipient() { return cryptoRecipient; }
+    public String getCryptoWei() { return cryptoWei; }
+    public Integer getCryptoRequired() { return cryptoRequired; }
+    public Instant getCryptoExpiresAt() { return cryptoExpiresAt; }
+
+    public UUID getCryptoReference() { return cryptoReference; }
+    public void setCryptoReference(UUID reference) { cryptoReference = reference; }
+    public String getCryptoHash() { return cryptoHash; }
+    public void setCryptoHash(String hash) { cryptoHash = hash; }
 	@Column(precision = 14, scale = 2)
 	private BigDecimal bankAmountRsd;
 	private UUID bankGlobalTransactionId;

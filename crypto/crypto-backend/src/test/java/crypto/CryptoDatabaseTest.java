@@ -45,6 +45,8 @@ class CryptoDatabaseTest {
         assertTrue(url.matches("jdbc:postgresql://[^/]+/crypto_test_db"), "Use crypto_test_db");
         try (var context = SpringApplication.run(CryptoApplication.class,
                 "--spring.main.web-application-type=none",
+                "--crypto.psp.shared-secret=",
+                "--crypto.ethereum.rpc-url=",
                 "--crypto.merchant-wallet=0x" + "2".repeat(40),
                 "--spring.datasource.url=" + url,
                 "--spring.datasource.username=" + System.getenv().getOrDefault("CRYPTO_TEST_DB_USER", "postgres"),
@@ -132,5 +134,25 @@ class CryptoDatabaseTest {
         var due = outbox.findDueForUpdate(message.getId(), later).orElseThrow();
         assertEquals(message.getPayload(), due.getPayload());
         assertNull(due.getProcessedAt());
+        transfers.findById(transfer.getId()).orElseThrow().defer(Instant.EPOCH);
+        em.flush();
+        assertEquals(List.of(transfer.getId()), transfers.dueChecks());
+        assertEquals(id, payments.findLockedByCheckoutTokenHash("a".repeat(64)).orElseThrow().getId());
+        var checkout = context.getBean(crypto.payment.CheckoutService.class);
+        String token = "test-checkout";
+        assertEquals(1, payments.lockQuotes(merchant.getChainId()));
+        assertEquals(List.of(quote.expectedAmountWei()), payments.reservedAmounts(merchant.getChainId(),
+                merchant.getWalletAddress(), quote.expectedAmountWei().subtract(BigInteger.ONE), quote.expectedAmountWei()));
+        var unique = crypto.payment.CheckoutService.allocate(quote, payments, merchant.getChainId(),
+                merchant.getWalletAddress());
+        assertEquals(quote.expectedAmountWei().subtract(BigInteger.ONE), unique.expectedAmountWei());
+        var second = payments.save(new CryptoPayment(merchant, UUID.randomUUID(), UUID.randomUUID(),
+                "6f0700c2c137ccda419e8eaa801214bf6c84c8517c5a04993354a0078e41948c", unique, 2));
+        var cancelled = checkout.checkout(token, null, true);
+        assertEquals(CryptoPaymentStatus.CANCELLED, cancelled.status());
+        assertEquals(cancelled, checkout.checkout(token, null, true));
+        em.flush();
+        assertEquals(2, outbox.count());
+        assertEquals(CryptoPaymentStatus.CANCELLED, second.getStatus());
     }
 }

@@ -21,7 +21,7 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: () => '/actuator/health',
       },
-      '/api': {
+      '/api/checkout/': {
         target: proxyTarget,
         changeOrigin: true,
       },
