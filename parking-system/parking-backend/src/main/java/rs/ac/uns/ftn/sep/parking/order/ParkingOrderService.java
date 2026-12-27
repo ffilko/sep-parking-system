@@ -54,12 +54,17 @@ public class ParkingOrderService {
 
     private ParkingOrderStatusResponse statusResponse(ParkingOrderRepository.OrderStatus order) {
         var session = order.getStatus() == ParkingOrder.Status.PAID
-                ? new ParkingOrderStatusResponse.Session(order.getSessionId(), order.getStartsAt(), order.getExpiresAt())
+                ? new ParkingOrderStatusResponse.Session(order.getSessionId(), order.getStartsAt(), order.getExpiresAt(),
+                        ParkingExtensionService.allowedMinutes(order.getStartsAt(), order.getExpiresAt(),
+                                order.getMinDurationMinutes(), order.getMaxDurationMinutes(),
+                                order.getMaxExtensions(), order.getPaidExtensions()),
+                        order.getOpenExtensionOrderId())
                 : null;
         return new ParkingOrderStatusResponse(order.getId(), order.getStatus(), order.getZoneId(),
                 order.getZoneName(), order.getVehicleId(), order.getRegistrationPlate(), order.getDurationMinutes(),
                 order.getEffectiveDurationMinutes(), order.getBillableHours(),
-                order.getTotalPrice(), order.getCurrency(), order.getCreatedAt(), session);
+                order.getTotalPrice(), order.getCurrency(), order.getCreatedAt(),
+                order.getPreviousExpiresAt(), session);
     }
 
     @Transactional

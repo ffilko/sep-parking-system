@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 
@@ -81,6 +82,7 @@ class ParkingExtensionDatabaseTest {
         assertEquals(1, jdbc.sql("SELECT count(*) FROM parking_sessions WHERE owner_id = ?")
                 .param(ownerId).query(Integer.class).single());
         assertEquals(session.id(), orders.getStatus(ownerId, extension.id()).session().id());
+        assertEquals(session.expiresAt(), orders.getStatus(ownerId, extension.id()).previousExpiresAt());
     }
 
     @Test
@@ -113,6 +115,28 @@ class ParkingExtensionDatabaseTest {
         var once = activeSession(240, 1);
         pay(extensions.request(ownerId, once.id(), 60), "tx-once", PaymentStatus.SUCCESS);
         assertStatus(HttpStatus.CONFLICT, once.id(), 60);
+    }
+
+    @Test
+    void offersOnlyTheRemainingHoursAndTheOpenExtension() {
+        var session = activeSession(200, 2);
+        assertEquals(List.of(60, 120), session.extensionMinutes());
+        assertNull(session.openExtensionOrderId());
+
+        var extension = extensions.request(ownerId, session.id(), 60);
+        assertEquals(extension.id(), firstSession().openExtensionOrderId());
+
+        pay(extension, "tx-offer", PaymentStatus.SUCCESS);
+        assertEquals(List.of(60), firstSession().extensionMinutes());
+        assertNull(firstSession().openExtensionOrderId());
+
+        assertEquals(List.of(), activeSession(180, 0).extensionMinutes());
+        assertEquals(List.of(120), ParkingExtensionService.allowedMinutes(
+                Instant.EPOCH, Instant.EPOCH.plusSeconds(3600), 90, 180, 1, 0));
+    }
+
+    private ParkingOrderStatusResponse.Session firstSession() {
+        return orders.list(ownerId).getLast().session();
     }
 
     @Test

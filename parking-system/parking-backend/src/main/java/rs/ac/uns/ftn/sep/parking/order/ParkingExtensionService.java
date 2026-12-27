@@ -10,6 +10,8 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.stream.IntStream;
 
 /** Creates the order that buys more time for an active session; the payment callback applies it. */
 @Service
@@ -47,17 +49,30 @@ public class ParkingExtensionService {
         }
 
         ParkingZone zone = session.getZone();
-        if (orders.countByExtendedSession_IdAndStatus(sessionId, ParkingOrder.Status.PAID) >= zone.getMaxExtensions()) {
+        List<Integer> allowed = allowedMinutes(session.getStartsAt(), session.getExpiresAt(),
+                zone.getMinDurationMinutes(), zone.getMaxDurationMinutes(), zone.getMaxExtensions(),
+                orders.countByExtendedSession_IdAndStatus(sessionId, ParkingOrder.Status.PAID));
+        if (allowed.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The zone does not allow another extension");
         }
         ParkingPriceResponse price = prices.calculatePrice(zone.getId(), durationMinutes);
-        long paidMinutes = Duration.between(session.getStartsAt(), session.getExpiresAt()).toMinutes();
-        if (paidMinutes + price.effectiveDurationMinutes() > zone.getMaxDurationMinutes()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At most "
-                    + Math.max(0, zone.getMaxDurationMinutes() - paidMinutes) + " more minutes can be bought");
+        if (price.effectiveDurationMinutes() > allowed.getLast()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "At most " + allowed.getLast() + " more minutes can be bought");
         }
 
         ParkingOrder order = orders.save(new ParkingOrder(session, price));
         return orderService.getStatus(ownerId, order.getId());
+    }
+
+    /** Whole hours that can still be bought; empty when the zone allows no further extension. */
+    static List<Integer> allowedMinutes(Instant startsAt, Instant expiresAt, int minMinutes, int maxMinutes,
+                                        int maxExtensions, long paidExtensions) {
+        if (paidExtensions >= maxExtensions) {
+            return List.of();
+        }
+        long available = maxMinutes - Duration.between(startsAt, expiresAt).toMinutes();
+        int shortest = Math.max(1, Math.ceilDiv(minMinutes, 60)) * 60;
+        return IntStream.iterate(shortest, minutes -> minutes <= available, minutes -> minutes + 60).boxed().toList();
     }
 }

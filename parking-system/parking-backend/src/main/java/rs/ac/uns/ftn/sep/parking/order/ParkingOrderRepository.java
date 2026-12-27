@@ -21,7 +21,13 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
                    o.durationMinutes as durationMinutes, o.effectiveDurationMinutes as effectiveDurationMinutes,
                    o.billableHours as billableHours, o.totalPrice as totalPrice,
                    o.currency as currency, o.createdAt as createdAt, o.previousExpiresAt as previousExpiresAt,
-                   s.id as sessionId, s.startsAt as startsAt, s.expiresAt as expiresAt
+                   s.id as sessionId, s.startsAt as startsAt, s.expiresAt as expiresAt,
+                   z.minDurationMinutes as minDurationMinutes, z.maxDurationMinutes as maxDurationMinutes,
+                   z.maxExtensions as maxExtensions,
+                   (select count(e.id) from ParkingOrder e where e.extendedSession = s
+                       and e.status = PAID) as paidExtensions,
+                   (select max(e.id) from ParkingOrder e where e.extendedSession = s
+                       and e.status = PENDING_PAYMENT) as openExtensionOrderId
             from ParkingOrder o
             join o.zone z
             join o.vehicle v
@@ -52,6 +58,11 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
         Long getSessionId();
         Instant getStartsAt();
         Instant getExpiresAt();
+        int getMinDurationMinutes();
+        int getMaxDurationMinutes();
+        int getMaxExtensions();
+        long getPaidExtensions();
+        Long getOpenExtensionOrderId();
     }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
