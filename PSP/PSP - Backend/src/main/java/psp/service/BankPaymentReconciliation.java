@@ -190,7 +190,8 @@ public class BankPaymentReconciliation {
         String reference = payment.getMerchantOrderId();
         boolean legacy = reference.matches("[1-9][0-9]{0,18}");
         var result = new ParkingCallbackClient.Result(legacy ? Long.valueOf(reference) : null, id,
-                outcome, payment.getAmount(), payment.getCurrency(), legacy ? null : UUID.fromString(reference));
+                outcome, payment.getAmount(), payment.getCurrency(), legacy ? null : UUID.fromString(reference),
+                payment.getDecidedAt());
         return new Callback(client.getCallbackSecretEncrypted(), result);
     }
 

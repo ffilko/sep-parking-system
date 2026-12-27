@@ -183,9 +183,82 @@ class ParkingExtensionDatabaseTest {
         return orders.getStatus(ownerId, order.id()).session();
     }
 
+    @Test
+    void lateCallbackExtendsWhenThePaymentWasMadeBeforeTheExpiry() {
+        var extension = extensionOfASessionExpiredMinutesAgo(10);
+        Instant oldExpiry = expiry(extension.sessionId());
+
+        pay(extension.order(), "tx-late", PaymentStatus.SUCCESS, oldExpiry.minusSeconds(1));
+
+        assertEquals(oldExpiry.plus(Duration.ofMinutes(60)), expiry(extension.sessionId()));
+        assertEquals(List.of("PENDING_PAYMENT", "PAID"), history(extension.order().id()));
+    }
+
+    @Test
+    void paymentMadeAtTheExpiryIsRefundedEvenWhenTheCallbackRepeats() {
+        var extension = extensionOfASessionExpiredMinutesAgo(10);
+        Instant oldExpiry = expiry(extension.sessionId());
+
+        pay(extension.order(), "tx-too-late", PaymentStatus.SUCCESS, oldExpiry);
+        pay(extension.order(), "tx-too-late", PaymentStatus.SUCCESS, oldExpiry);
+
+        assertRefunded(extension, oldExpiry);
+        assertThrows(ResponseStatusException.class,
+                () -> pay(extension.order(), "tx-too-late", PaymentStatus.FAILED, oldExpiry));
+    }
+
+    @Test
+    void timelyPaymentIsRefundedWhenTheBoughtTimeHasAlreadyPassed() {
+        var extension = extensionOfASessionExpiredMinutesAgo(61);
+        Instant oldExpiry = expiry(extension.sessionId());
+
+        pay(extension.order(), "tx-useless", PaymentStatus.SUCCESS, oldExpiry.minusSeconds(1));
+
+        assertRefunded(extension, oldExpiry);
+    }
+
+    @Test
+    void timelyPaymentIsRefundedWhenTheVehicleAlreadyHasALaterSession() {
+        var extension = extensionOfASessionExpiredMinutesAgo(10);
+        Instant oldExpiry = expiry(extension.sessionId());
+        var next = orders.create(ownerId, extension.order().zoneId(), extension.order().vehicleId(), 60);
+        pay(orders.getStatus(ownerId, next.id()), "tx-next", PaymentStatus.SUCCESS);
+
+        pay(extension.order(), "tx-conflict", PaymentStatus.SUCCESS, oldExpiry.minusSeconds(1));
+
+        assertRefunded(extension, oldExpiry);
+    }
+
+    private record Extension(ParkingOrderStatusResponse order, Long sessionId) {}
+
+    private Extension extensionOfASessionExpiredMinutesAgo(int minutes) {
+        var session = activeSession(180, 2);
+        var order = extensions.request(ownerId, session.id(), 60);
+        jdbc.sql("""
+                UPDATE parking_sessions SET starts_at = now() - make_interval(mins => ? + 60),
+                    expires_at = now() - make_interval(mins => ?) WHERE id = ?
+                """).params(minutes, minutes, session.id()).update();
+        return new Extension(order, session.id());
+    }
+
+    private void assertRefunded(Extension extension, Instant oldExpiry) {
+        assertEquals(oldExpiry, expiry(extension.sessionId()));
+        assertEquals(ParkingOrder.Status.REFUND_PENDING, orders.getStatus(ownerId, extension.order().id()).status());
+        assertEquals(List.of("PENDING_PAYMENT", "REFUND_PENDING"), history(extension.order().id()));
+    }
+
+    private List<String> history(Long orderId) {
+        return jdbc.sql("SELECT status FROM parking_order_status_changes WHERE order_id = ? ORDER BY position")
+                .param(orderId).query(String.class).list();
+    }
+
     private void pay(ParkingOrderStatusResponse order, String transactionId, PaymentStatus status) {
+        pay(order, transactionId, status, Instant.now());
+    }
+
+    private void pay(ParkingOrderStatusResponse order, String transactionId, PaymentStatus status, Instant decidedAt) {
         callbacks.confirm(new PaymentCallbackRequest(order.id(), transactionId, status,
-                order.totalPrice(), order.currency(), null));
+                order.totalPrice(), order.currency(), null, decidedAt));
     }
 
     private Instant expiry(Long sessionId) {

@@ -7,6 +7,7 @@ const statusLabels = {
   PENDING_PAYMENT: 'Čeka potvrdu plaćanja',
   PAID: 'Plaćeno',
   PAYMENT_FAILED: 'Plaćanje nije uspelo',
+  REFUND_PENDING: 'Produženje nije primenjeno, čeka povraćaj novca',
 }
 
 const sessionDate = new Intl.DateTimeFormat('sr-Latn-RS', {

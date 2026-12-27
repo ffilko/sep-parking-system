@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import rs.ac.uns.ftn.sep.parking.vehicle.Vehicle;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -14,6 +15,8 @@ import java.util.Optional;
 public interface ParkingSessionRepository extends JpaRepository<ParkingSession, Long> {
 
     Optional<ParkingSession> findByOrder_Id(Long orderId);
+
+    boolean existsByVehicleAndStartsAtGreaterThanEqual(Vehicle vehicle, Instant startsAt);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from ParkingSession s where s.id = :sessionId")

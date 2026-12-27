@@ -1,6 +1,9 @@
 package rs.ac.uns.ftn.sep.parking.order;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -10,6 +13,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import rs.ac.uns.ftn.sep.parking.auth.ParkingUser;
 import rs.ac.uns.ftn.sep.parking.vehicle.Vehicle;
@@ -18,6 +22,8 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -27,7 +33,17 @@ public class ParkingOrder {
     public enum Status {
         PENDING_PAYMENT,
         PAID,
-        PAYMENT_FAILED
+        PAYMENT_FAILED,
+        // Paid, but the parking could not be extended any more, so the buyer gets the money back.
+        REFUND_PENDING
+    }
+
+    /** One entry of the status history; decidedAt is the payment time reported by the PSP. */
+    @Embeddable
+    public record StatusChange(
+            @Enumerated(EnumType.STRING) @Column(nullable = false, length = 32) Status status,
+            @Column(name = "changed_at", nullable = false) Instant changedAt,
+            @Column(name = "decided_at") Instant decidedAt) {
     }
 
     @Id
@@ -85,6 +101,11 @@ public class ParkingOrder {
     @Column(name = "previous_expires_at", updatable = false)
     private Instant previousExpiresAt;
 
+    @ElementCollection
+    @CollectionTable(name = "parking_order_status_changes", joinColumns = @JoinColumn(name = "order_id"))
+    @OrderColumn(name = "position")
+    private List<StatusChange> statusChanges = new ArrayList<>();
+
     protected ParkingOrder() {
     }
 
@@ -101,6 +122,7 @@ public class ParkingOrder {
         this.currency = price.currency();
         this.status = Status.PENDING_PAYMENT;
         this.createdAt = Instant.now();
+        this.statusChanges.add(new StatusChange(status, createdAt, null));
     }
 
     ParkingOrder(ParkingSession session, ParkingPriceResponse price) {
@@ -161,8 +183,9 @@ public class ParkingOrder {
         return extendedSession;
     }
 
-    void recordPaymentResult(Status result, String transactionId) {
+    void recordPaymentResult(Status result, String transactionId, Instant decidedAt) {
         status = result;
         pspTransactionId = transactionId;
+        statusChanges.add(new StatusChange(result, Instant.now(), decidedAt));
     }
 }

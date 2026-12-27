@@ -41,31 +41,46 @@ public class PaymentCallbackService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount or currency does not match the order");
         }
 
-        ParkingOrder.Status result = request.status() == PaymentStatus.SUCCESS
-                ? ParkingOrder.Status.PAID : ParkingOrder.Status.PAYMENT_FAILED;
+        boolean paid = request.status() == PaymentStatus.SUCCESS;
 
         if (order.getStatus() != ParkingOrder.Status.PENDING_PAYMENT) {
-            if (order.getStatus() != result || !request.pspTransactionId().equals(order.getPspTransactionId())) {
+            if (paid == (order.getStatus() == ParkingOrder.Status.PAYMENT_FAILED)
+                    || !request.pspTransactionId().equals(order.getPspTransactionId())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conflicting result for a finalized order");
             }
-            ParkingSession existing = result != ParkingOrder.Status.PAID ? null
+            ParkingSession existing = order.getStatus() != ParkingOrder.Status.PAID ? null
                     : order.getExtendedSession() != null ? order.getExtendedSession()
                     : sessions.findByOrder_Id(order.getId()).orElseThrow();
             return response(order, existing);
         }
 
-        order.recordPaymentResult(result, request.pspTransactionId());
-        return response(order, result == ParkingOrder.Status.PAID ? activateOrExtend(order) : null);
+        if (!paid) {
+            order.recordPaymentResult(ParkingOrder.Status.PAYMENT_FAILED, request.pspTransactionId(), request.decidedAt());
+            return response(order, null);
+        }
+        if (order.getExtendedSession() == null) {
+            order.recordPaymentResult(ParkingOrder.Status.PAID, request.pspTransactionId(), request.decidedAt());
+            return response(order, sessions.save(new ParkingSession(order, Instant.now().truncatedTo(ChronoUnit.MICROS))));
+        }
+
+        ParkingSession session = sessions.findForExtension(order.getExtendedSession().getId()).orElseThrow();
+        if (!canStillExtend(session, order, request.decidedAt())) {
+            order.recordPaymentResult(ParkingOrder.Status.REFUND_PENDING, request.pspTransactionId(), request.decidedAt());
+            return response(order, null);
+        }
+        order.recordPaymentResult(ParkingOrder.Status.PAID, request.pspTransactionId(), request.decidedAt());
+        session.extend(order.getEffectiveDurationMinutes());
+        return response(order, session);
     }
 
-    private ParkingSession activateOrExtend(ParkingOrder order) {
-        if (order.getExtendedSession() == null) {
-            return sessions.save(new ParkingSession(order, Instant.now().truncatedTo(ChronoUnit.MICROS)));
-        }
-        // shortcut: extends even when paid after the old expiry, until the PSP callback carries the decision time.
-        ParkingSession session = sessions.findForExtension(order.getExtendedSession().getId()).orElseThrow();
-        session.extend(order.getEffectiveDurationMinutes());
-        return session;
+    // The payment time decides, so a late callback does not take away time that was paid for before the expiry.
+    private boolean canStillExtend(ParkingSession session, ParkingOrder order, Instant decidedAt) {
+        Instant now = Instant.now();
+        Instant oldExpiry = session.getExpiresAt();
+        Instant newExpiry = oldExpiry.plus(order.getEffectiveDurationMinutes(), ChronoUnit.MINUTES);
+        return (decidedAt == null ? now : decidedAt).isBefore(oldExpiry)
+                && now.isBefore(newExpiry)
+                && !sessions.existsByVehicleAndStartsAtGreaterThanEqual(session.getVehicle(), oldExpiry);
     }
 
     private PaymentCallbackResponse response(ParkingOrder order, ParkingSession session) {

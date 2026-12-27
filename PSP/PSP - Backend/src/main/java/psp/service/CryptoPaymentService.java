@@ -195,6 +195,7 @@ public class CryptoPaymentService {
                     || proof.chainId() != 11155111 || !tx.getCryptoRecipient().equalsIgnoreCase(proof.recipient())
                     || !tx.getCryptoWei().equals(proof.wei()) || proof.confirmations() < tx.getCryptoRequired()
                     || proof.minedAt() == null || !proof.minedAt().isBefore(tx.getCryptoExpiresAt())) throw conflict();
+            tx.setCryptoMinedAt(proof.minedAt());
         }
         tx.setCryptoHash(result.hash());
         tx.setStatus(status);

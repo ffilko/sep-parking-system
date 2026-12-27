@@ -68,6 +68,7 @@ public class Transaction {
     private String cryptoWei;
     private Integer cryptoRequired;
     private Instant cryptoExpiresAt;
+    private Instant cryptoMinedAt;
 
     public void recordQuote(String recipient, String wei, int required, Instant expiresAt) {
         cryptoRecipient = recipient;
@@ -85,6 +86,7 @@ public class Transaction {
     public void setCryptoReference(UUID reference) { cryptoReference = reference; }
     public String getCryptoHash() { return cryptoHash; }
     public void setCryptoHash(String hash) { cryptoHash = hash; }
+    public void setCryptoMinedAt(Instant minedAt) { cryptoMinedAt = minedAt; }
 	@Column(precision = 14, scale = 2)
 	private BigDecimal bankAmountRsd;
 	private UUID bankGlobalTransactionId;
@@ -212,6 +214,9 @@ public class Transaction {
 	public Instant getBankPollAfter() { return bankPollAfter; }
 	public Instant getCallbackAfter() { return callbackAfter; }
 	public Instant getCallbackDeliveredAt() { return callbackDeliveredAt; }
+
+	/** When the bank or the blockchain decided the payment, not when the PSP heard about it. */
+	public Instant getDecidedAt() { return cryptoMinedAt != null ? cryptoMinedAt : bankResultAt; }
 
 	public void scheduleBankPoll(Instant next) { bankPollAfter = next; }
 

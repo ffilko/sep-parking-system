@@ -2,6 +2,7 @@ package psp.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import psp.common.ApiException;
@@ -19,6 +20,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -36,8 +39,9 @@ class BankReportTest {
     private final TransactionRepository transactions = mock(TransactionRepository.class);
     private final AcquirerClient bank = mock(AcquirerClient.class);
     private final AuditService audit = mock(AuditService.class);
+    private final ParkingCallbackClient parking = mock(ParkingCallbackClient.class);
     private final BankPaymentReconciliation reconciliation = new BankPaymentReconciliation(transactions, bank,
-            mock(ParkingCallbackClient.class), mock(CryptoService.class), audit, mock(PlatformTransactionManager.class));
+            parking, mock(CryptoService.class), audit, mock(PlatformTransactionManager.class));
 
     private final UUID id = UUID.randomUUID();
     private final UUID bankPaymentId = UUID.randomUUID();
@@ -61,6 +65,22 @@ class BankReportTest {
 
         assertEquals(TransactionStatus.SUCCESS, payment.getStatus());
         assertNotNull(payment.getCallbackAfter());
+    }
+
+    @Test
+    void theParkingCallbackCarriesTheTimeOfTheBankDecision() {
+        var report = report(id, "123456", "45.00");
+        payment.setMerchantOrderId(UUID.randomUUID().toString());
+        when(parking.configured()).thenReturn(true);
+        when(parking.accepts(any())).thenReturn(true);
+        when(transactions.dueCallbacks(any(), any())).thenReturn(List.of(id));
+
+        reconciliation.applyBankReport(report);
+        reconciliation.notifyParking();
+
+        var sent = ArgumentCaptor.forClass(ParkingCallbackClient.Result.class);
+        verify(parking).deliver(any(), sent.capture());
+        assertEquals(report.acquirerTimestamp(), sent.getValue().decidedAt());
     }
 
     @Test
