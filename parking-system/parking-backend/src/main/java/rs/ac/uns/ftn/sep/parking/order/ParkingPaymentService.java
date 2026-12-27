@@ -6,6 +6,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import rs.ac.uns.ftn.sep.parking.psp.PspClient;
 
+import java.time.Instant;
+
 @Service
 public class ParkingPaymentService {
 
@@ -24,6 +26,11 @@ public class ParkingPaymentService {
 
 		if (order.getStatus() != ParkingOrder.Status.PENDING_PAYMENT) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "The order is no longer awaiting payment");
+		}
+
+		// For an extension this is the moment when the session it extends expires.
+		if (order.getPreviousExpiresAt() != null && !Instant.now().isBefore(order.getPreviousExpiresAt())) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "The parking session has expired");
 		}
 
 		String reference = order.getPaymentReference() == null

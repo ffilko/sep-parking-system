@@ -20,12 +20,12 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
                    v.id as vehicleId, v.registrationPlate as registrationPlate,
                    o.durationMinutes as durationMinutes, o.effectiveDurationMinutes as effectiveDurationMinutes,
                    o.billableHours as billableHours, o.totalPrice as totalPrice,
-                   o.currency as currency, o.createdAt as createdAt,
+                   o.currency as currency, o.createdAt as createdAt, o.previousExpiresAt as previousExpiresAt,
                    s.id as sessionId, s.startsAt as startsAt, s.expiresAt as expiresAt
             from ParkingOrder o
             join o.zone z
             join o.vehicle v
-            left join ParkingSession s on s.order = o
+            left join ParkingSession s on s.order = o or s = o.extendedSession
             """;
 
     @Query(STATUS_QUERY + "where o.owner.id = :ownerId order by o.createdAt desc, o.id desc")
@@ -48,6 +48,7 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
         BigDecimal getTotalPrice();
         String getCurrency();
         Instant getCreatedAt();
+        Instant getPreviousExpiresAt();
         Long getSessionId();
         Instant getStartsAt();
         Instant getExpiresAt();
@@ -59,6 +60,10 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<ParkingOrder> findByPaymentReference(UUID paymentReference);
+
+    Optional<ParkingOrder> findByExtendedSession_IdAndStatus(Long sessionId, ParkingOrder.Status status);
+
+    int countByExtendedSession_IdAndStatus(Long sessionId, ParkingOrder.Status status);
 
     @Query("select o.id from ParkingOrder o where o.paymentReference = :reference and o.owner.id = :ownerId")
     Optional<Long> findOwnedIdByReference(@Param("reference") UUID reference, @Param("ownerId") long ownerId);

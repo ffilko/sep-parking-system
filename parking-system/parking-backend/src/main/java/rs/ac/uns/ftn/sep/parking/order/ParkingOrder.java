@@ -77,6 +77,14 @@ public class ParkingOrder {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    // Set only when this order buys more time for an existing session.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "extended_session_id", updatable = false)
+    private ParkingSession extendedSession;
+
+    @Column(name = "previous_expires_at", updatable = false)
+    private Instant previousExpiresAt;
+
     protected ParkingOrder() {
     }
 
@@ -93,6 +101,12 @@ public class ParkingOrder {
         this.currency = price.currency();
         this.status = Status.PENDING_PAYMENT;
         this.createdAt = Instant.now();
+    }
+
+    ParkingOrder(ParkingSession session, ParkingPriceResponse price) {
+        this(session.getOwner(), session.getZone(), session.getVehicle(), price);
+        this.extendedSession = session;
+        this.previousExpiresAt = session.getExpiresAt();
     }
 
     Long getId() {
@@ -131,12 +145,20 @@ public class ParkingOrder {
         return vehicle;
     }
 
+    int getDurationMinutes() {
+        return durationMinutes;
+    }
+
     long getEffectiveDurationMinutes() {
         return effectiveDurationMinutes;
     }
 
     String getPspTransactionId() {
         return pspTransactionId;
+    }
+
+    ParkingSession getExtendedSession() {
+        return extendedSession;
     }
 
     void recordPaymentResult(Status result, String transactionId) {
