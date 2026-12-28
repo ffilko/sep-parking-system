@@ -30,6 +30,8 @@ Laptop sa 16 logičkih procesora. Test, tri servera i baza rade na istom računa
 | Plaćeno / odbijeno zbog stanja | nije završeno | 1.900 / 100 |
 | Razlika između tri sistema | nije završeno | 0 |
 
+Ponovljeno u Dockeru, na istom laptopu, posle izmena: 2.000 od 2.000 stiglo do kraja plaćanja za 74,1 s, bez ponovljenih klikova. Parking je potvrdio sve posle 96,9 s. Plaćeno je 1.900, odbijeno 100, a razlika između sistema je 0.
+
 Vreme do kraja plaćanja se nije popravilo. Samo otvaranje 2.000 HTTPS veza ka jednoj statičnoj slici traje 7–10 s, jer test i serveri dele procesor. Realnije vreme se dobija kad se test pokrene sa drugog računara.
 
 ### Pokretanje
