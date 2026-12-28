@@ -23,12 +23,15 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -65,6 +68,35 @@ class BankReportTest {
 
         assertEquals(TransactionStatus.SUCCESS, payment.getStatus());
         assertNotNull(payment.getCallbackAfter());
+    }
+
+    // The first delivery finishes only after the second one has started, so one by one they would never both succeed.
+    @Test
+    void aSlowParkingAnswerDoesNotHoldBackOtherCallbacks() {
+        when(parking.configured()).thenReturn(true);
+        when(parking.accepts(any())).thenReturn(true);
+        var other = new Transaction(payment.getClient(), "1", Instant.now(), new BigDecimal("45.00"), "RSD", expiresAt);
+        UUID otherId = UUID.randomUUID();
+        other.setId(otherId);
+        payment.setMerchantOrderId("2");
+        for (var paid : List.of(payment, other)) {
+            paid.recordBankResult(TransactionStatus.SUCCESS, UUID.randomUUID(), Instant.now(), Instant.now());
+        }
+        when(transactions.findForPaymentStart(otherId)).thenReturn(Optional.of(other));
+        when(transactions.dueCallbacks(any(), any())).thenReturn(List.of(id, otherId));
+        var bothStarted = new CountDownLatch(2);
+        doAnswer(call -> {
+            bothStarted.countDown();
+            if (!bothStarted.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("The other callback is waiting");
+            }
+            return null;
+        }).when(parking).deliver(any(), any());
+
+        reconciliation.notifyParking();
+
+        assertNotNull(payment.getCallbackDeliveredAt());
+        assertNotNull(other.getCallbackDeliveredAt());
     }
 
     @Test

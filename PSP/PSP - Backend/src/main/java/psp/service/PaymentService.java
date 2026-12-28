@@ -47,7 +47,7 @@ public class PaymentService {
 		this.pageTtl = Duration.ofMinutes(ttlMinutes);
 	}
 
-	@Transactional
+	@Transactional(noRollbackFor = ApiException.class)
 	public PaymentInitResponse init(String merchantId, String apiKey, PaymentInitRequest req) {
 		Client client = authenticate(merchantId, apiKey);
 

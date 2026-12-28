@@ -66,7 +66,7 @@ public class MfaService {
 		}
 	}
 
-	@Transactional
+	@Transactional(noRollbackFor = ApiException.class)
 	public LoginResponse enable(String username, String code) {
 		User user = find(username);
 		if (user.isMfaEnabled()) {

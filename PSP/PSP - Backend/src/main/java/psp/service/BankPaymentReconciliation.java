@@ -20,13 +20,17 @@ import psp.security.CryptoService;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 @Service
 public class BankPaymentReconciliation {
 
     private static final Logger log = LoggerFactory.getLogger(BankPaymentReconciliation.class);
-    private static final PageRequest BATCH = PageRequest.of(0, 5);
+    private static final PageRequest BATCH = PageRequest.of(0, 100);
 
     private final TransactionRepository transactions;
     private final AcquirerClient bank;
@@ -51,7 +55,7 @@ public class BankPaymentReconciliation {
         if (!bank.configured()) {
             return;
         }
-        for (UUID id : transactions.dueBankPolls(TransactionStatus.IN_PROGRESS, Instant.now(), BATCH)) {
+        inParallel(transactions.dueBankPolls(TransactionStatus.IN_PROGRESS, Instant.now(), BATCH), id -> {
             try {
                 Poll poll = transaction.execute(status -> claimPoll(id));
                 if (poll != null) {
@@ -62,6 +66,20 @@ public class BankPaymentReconciliation {
             } catch (RuntimeException exception) {
                 log.warn("Bank payment status will be checked again for {} ({})", id, exception.getClass().getSimpleName());
             }
+        });
+    }
+
+    // One slow answer must not hold back the rest of the batch.
+    private static void inParallel(List<UUID> ids, Consumer<UUID> work) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        var workers = Executors.newFixedThreadPool(Math.min(ids.size(), 20));
+        try {
+            CompletableFuture.allOf(ids.stream().map(id -> CompletableFuture.runAsync(() -> work.accept(id), workers))
+                    .toArray(CompletableFuture[]::new)).join();
+        } finally {
+            workers.shutdown();
         }
     }
 
@@ -156,12 +174,12 @@ public class BankPaymentReconciliation {
         }
     }
 
-    @Scheduled(fixedDelayString = "${psp.bank.callback-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${psp.bank.callback-delay-ms:1000}")
     public void notifyParking() {
         if (!parking.configured()) {
             return;
         }
-        for (UUID id : transactions.dueCallbacks(Instant.now(), BATCH)) {
+        inParallel(transactions.dueCallbacks(Instant.now(), BATCH), id -> {
             try {
                 Callback callback = transaction.execute(status -> claimCallback(id));
                 if (callback != null) {
@@ -171,7 +189,7 @@ public class BankPaymentReconciliation {
             } catch (RuntimeException exception) {
                 log.warn("Parking callback was not acknowledged for {} ({})", id, exception.getClass().getSimpleName());
             }
-        }
+        });
     }
 
     private Callback claimCallback(UUID id) {
