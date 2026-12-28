@@ -1,6 +1,7 @@
 package rs.ac.uns.ftn.sep.parking.order;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -71,6 +72,12 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<ParkingOrder> findByPaymentReference(UUID paymentReference);
+
+    @Query("""
+            select o.id from ParkingOrder o where o.status = REFUND_PENDING
+            and (o.refundAfter is null or o.refundAfter <= :now) order by o.refundAfter nulls first, o.id
+            """)
+    List<Long> findDueRefunds(@Param("now") Instant now, Limit limit);
 
     Optional<ParkingOrder> findByExtendedSession_IdAndStatus(Long sessionId, ParkingOrder.Status status);
 

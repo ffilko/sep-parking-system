@@ -373,6 +373,49 @@ class CardPaymentsDatabaseTest {
         assertEquals(new BigDecimal("85.00"), account.balance());
     }
 
+    @Test
+    void parallelRefundsReturnTheMoneyOnceForCardAndQr() throws Exception {
+        var refunds = context.getBean(PaymentRefunds.class);
+        var service = context.getBean(AcquirerPaymentService.class);
+        var buyer = newCard("100.00");
+        var card = service.create(createRequest("CARD"));
+        var qr = service.create(createRequest("QR"));
+        BigDecimal before = receivedBy(card.recipientAccount());
+        cardPayments.authorize(card.id(), buyer.form());
+        context.getBean(MobileQrPayments.class).confirm(qr.id(), qr.qrContent(), buyer.accountId());
+        assertEquals(new BigDecimal("70.00"), buyer.balance());
+
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (UUID payment : List.of(card.id(), qr.id())) {
+                Callable<PaymentRefunds.Refund> request = () -> refunds.refund(payment);
+                var answers = new java.util.HashSet<PaymentRefunds.Refund>();
+                for (var answer : pool.invokeAll(Collections.nCopies(8, request))) {
+                    answers.add(answer.get());
+                }
+                assertEquals(1, answers.size());
+            }
+        }
+
+        assertEquals(new BigDecimal("100.00"), buyer.balance());
+        assertEquals(0, before.compareTo(receivedBy(card.recipientAccount())));
+    }
+
+    @Test
+    void refundsOnlyChargedPaymentsAndOnlyForThePsp() throws Exception {
+        var refunds = context.getBean(PaymentRefunds.class);
+        var card = newCard("100.00");
+        UUID declined = newPayment("10.00", null, 600);
+        cardPayments.authorize(declined, card.formWithWrongCvv());
+
+        for (UUID payment : List.of(declined, newPayment("10.00", null, 600), UUID.randomUUID())) {
+            assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                    () -> refunds.refund(payment)).getStatusCode());
+        }
+        assertEquals(new BigDecimal("100.00"), card.balance());
+        assertEquals(401, send(HttpRequest.newBuilder(address("/api/acquirer/payments/" + declined + "/refund"))
+                .POST(HttpRequest.BodyPublishers.noBody())).statusCode());
+    }
+
     private static BigDecimal receivedBy(String account) {
         return jdbc.sql("SELECT received_rsd FROM merchant_account_balances WHERE account_number = ?")
                 .param(account).query(BigDecimal.class).optional().orElse(BigDecimal.ZERO);

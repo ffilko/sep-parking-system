@@ -8,6 +8,7 @@ const statusLabels = {
   PAID: 'Plaćeno',
   PAYMENT_FAILED: 'Plaćanje nije uspelo',
   REFUND_PENDING: 'Produženje nije primenjeno, čeka povraćaj novca',
+  REFUNDED: 'Produženje nije primenjeno, novac je vraćen',
 }
 
 const sessionDate = new Intl.DateTimeFormat('sr-Latn-RS', {
@@ -464,7 +465,7 @@ function OrderDetails({ orderId, numberFormat }) {
           if (!controller.signal.aborted) {
             setOrder(result)
             setError('')
-            if (result.status === 'PENDING_PAYMENT') refresh()
+            if (['PENDING_PAYMENT', 'REFUND_PENDING'].includes(result.status)) refresh()
           }
         }
       } catch {

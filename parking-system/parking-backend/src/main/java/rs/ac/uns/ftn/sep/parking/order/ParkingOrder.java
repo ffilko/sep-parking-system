@@ -35,10 +35,11 @@ public class ParkingOrder {
         PAID,
         PAYMENT_FAILED,
         // Paid, but the parking could not be extended any more, so the buyer gets the money back.
-        REFUND_PENDING
+        REFUND_PENDING,
+        REFUNDED
     }
 
-    /** One entry of the status history; decidedAt is the payment time reported by the PSP. */
+    /** One entry of the status history; decidedAt is the payment or refund time reported by the PSP. */
     @Embeddable
     public record StatusChange(
             @Enumerated(EnumType.STRING) @Column(nullable = false, length = 32) Status status,
@@ -100,6 +101,10 @@ public class ParkingOrder {
 
     @Column(name = "previous_expires_at", updatable = false)
     private Instant previousExpiresAt;
+
+    // When the refund may be requested from the PSP again.
+    @Column(name = "refund_after")
+    private Instant refundAfter;
 
     @ElementCollection
     @CollectionTable(name = "parking_order_status_changes", joinColumns = @JoinColumn(name = "order_id"))
@@ -181,6 +186,19 @@ public class ParkingOrder {
 
     ParkingSession getExtendedSession() {
         return extendedSession;
+    }
+
+    UUID getPaymentReference() {
+        return paymentReference;
+    }
+
+    void scheduleRefund(Instant next) {
+        refundAfter = next;
+    }
+
+    void recordRefund(Instant refundedAt) {
+        status = Status.REFUNDED;
+        statusChanges.add(new StatusChange(status, Instant.now(), refundedAt));
     }
 
     void recordPaymentResult(Status result, String transactionId, Instant decidedAt) {

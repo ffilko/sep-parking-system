@@ -9,10 +9,12 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 import rs.ac.uns.ftn.sep.parking.ParkingBackendApplication;
 import rs.ac.uns.ftn.sep.parking.order.PaymentCallbackController.PaymentCallbackRequest;
 import rs.ac.uns.ftn.sep.parking.order.PaymentCallbackController.PaymentStatus;
+import rs.ac.uns.ftn.sep.parking.psp.PspClient;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 // Runs only against a throwaway PostgreSQL database named in PARKING_TEST_DB_URL, because it writes test data.
 @EnabledIfEnvironmentVariable(named = "PARKING_TEST_DB_URL", matches = ".+")
@@ -55,7 +58,9 @@ class ParkingExtensionDatabaseTest {
                 "--spring.datasource.password=" + System.getenv().getOrDefault("PARKING_TEST_DB_PASSWORD", ""),
                 "--parking.psp.base-url=https://psp.test", "--parking.psp.merchant-id=test",
                 "--parking.psp.api-key=test", "--parking.psp.truststore=" + truststore,
-                "--parking.psp.truststore-password=unused");
+                "--parking.psp.truststore-password=unused",
+                // The tests run the refunds themselves.
+                "--parking.refund.delay-ms=3600000");
         jdbc = context.getBean(JdbcClient.class);
         extensions = context.getBean(ParkingExtensionService.class);
         orders = context.getBean(ParkingOrderService.class);
@@ -227,6 +232,33 @@ class ParkingExtensionDatabaseTest {
         pay(extension.order(), "tx-conflict", PaymentStatus.SUCCESS, oldExpiry.minusSeconds(1));
 
         assertRefunded(extension, oldExpiry);
+    }
+
+    @Test
+    void refundIsRepeatedUntilThePspConfirmsItAndThenStops() {
+        var extension = extensionOfASessionExpiredMinutesAgo(10);
+        Long orderId = extension.order().id();
+        pay(extension.order(), "tx-refund", PaymentStatus.SUCCESS, Instant.now());
+        String reference = jdbc.sql("SELECT payment_reference FROM parking_orders WHERE id = ?")
+                .param(orderId).query(UUID.class).single().toString();
+        var psp = mock(PspClient.class);
+        when(psp.refund(reference)).thenThrow(new IllegalStateException("lost answer")).thenReturn(Instant.now());
+        var refunds = new ParkingRefunds(context.getBean(ParkingOrderRepository.class), psp,
+                context.getBean(PlatformTransactionManager.class));
+
+        refunds.requestDueRefunds();
+        refunds.requestDueRefunds();
+        verify(psp, times(1)).refund(reference);
+        assertEquals(ParkingOrder.Status.REFUND_PENDING, orders.getStatus(ownerId, orderId).status());
+
+        jdbc.sql("UPDATE parking_orders SET refund_after = now() WHERE id = ?").param(orderId).update();
+        refunds.requestDueRefunds();
+        refunds.requestDueRefunds();
+        verify(psp, times(2)).refund(reference);
+        assertEquals(List.of("PENDING_PAYMENT", "REFUND_PENDING", "REFUNDED"), history(orderId));
+
+        pay(extension.order(), "tx-refund", PaymentStatus.SUCCESS, Instant.now());
+        assertEquals(ParkingOrder.Status.REFUNDED, orders.getStatus(ownerId, orderId).status());
     }
 
     private record Extension(ParkingOrderStatusResponse order, Long sessionId) {}

@@ -26,6 +26,6 @@ Sva polja osim `decidedAt` su obavezna. `status` je `SUCCESS` ili `FAILED`. `psp
 
 Uspešna obrada vraća HTTP 200 sa `orderId`, statusom `PAID` i objektom `session`. Objekat sadrži `id`, `userId`, `zoneId`, `vehicleId`, `startsAt`, `expiresAt`, `paidAmount`, `currency` i `pspTransactionId`. Vremena su u ISO 8601 UTC formatu. Obrađen neuspeh vraća HTTP 200 sa statusom `PAYMENT_FAILED` i `session: null`.
 
-`decidedAt` je vreme kada je banka ili blockchain odlučio o plaćanju. Kod produženja sesije uplata važi ako je `decidedAt` pre starog isteka, kupljeno vreme još nije prošlo i vozilo nema kasniju sesiju. Inače nalog dobija status `REFUND_PENDING` i `session: null`. Bez `decidedAt` računa se vreme prijema potvrde.
+`decidedAt` je vreme kada je banka ili blockchain odlučio o plaćanju. Kod produženja sesije uplata važi ako je `decidedAt` pre starog isteka, kupljeno vreme još nije prošlo i vozilo nema kasniju sesiju. Inače nalog dobija status `REFUND_PENDING` i `session: null`, a parking traži povraćaj od PSP-a preko `POST /api/payments/refund` dok ga PSP ne potvrdi (`REFUNDED`). Bez `decidedAt` računa se vreme prijema potvrde.
 
 Ponovna dostava istog ishoda za isti nalog i ID transakcije vraća isti rezultat. Prvi prihvaćeni ishod zaključuje nalog. HTTP 400 označava neispravan zahtev, nepodudaranje iznosa ili valute ili potvrdu koja je u konfliktu sa već obrađenim ishodom. HTTP 401 označava nedostajući ili nevažeći ključ, a HTTP 404 nepostojeći nalog.

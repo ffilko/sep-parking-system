@@ -94,6 +94,7 @@ public class Transaction {
 	private Instant bankPollAfter;
 	private Instant callbackAfter;
 	private Instant callbackDeliveredAt;
+	private Instant refundedAt;
 
 	@Column(length = 2048)
 	private String bankPaymentUrl;
@@ -217,6 +218,9 @@ public class Transaction {
 
 	/** When the bank or the blockchain decided the payment, not when the PSP heard about it. */
 	public Instant getDecidedAt() { return cryptoMinedAt != null ? cryptoMinedAt : bankResultAt; }
+
+	public Instant getRefundedAt() { return refundedAt; }
+	public void recordRefund(Instant at) { refundedAt = at; }
 
 	public void scheduleBankPoll(Instant next) { bankPollAfter = next; }
 
