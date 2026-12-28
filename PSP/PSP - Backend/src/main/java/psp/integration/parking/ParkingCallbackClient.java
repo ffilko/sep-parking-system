@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
 @Component
@@ -67,5 +68,5 @@ public class ParkingCallbackClient {
     }
 
     public record Result(Long orderId, UUID pspTransactionId, String status, BigDecimal paidAmount,
-                         String currency, UUID merchantOrderReference) {}
+                         String currency, UUID merchantOrderReference, Instant decidedAt) {}
 }

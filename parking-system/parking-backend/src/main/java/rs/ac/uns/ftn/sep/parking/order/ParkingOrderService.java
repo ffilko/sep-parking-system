@@ -11,11 +11,15 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceResponse;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceService;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZoneRepository;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class ParkingOrderService {
+
+    private static final Duration EXPIRY_NOTICE = Duration.ofMinutes(5);
 
     private final ParkingOrderRepository orders;
     private final ParkingUserRepository users;
@@ -33,6 +37,13 @@ public class ParkingOrderService {
     @Transactional(readOnly = true)
     public List<ParkingOrderStatusResponse> list(long ownerId) {
         return orders.findStatusesByOwner(ownerId).stream().map(this::statusResponse).toList();
+    }
+
+    /** Sessions to warn about. Read from the current expiry, so an extension also moves the notice. */
+    @Transactional(readOnly = true)
+    public List<ParkingOrderStatusResponse> listExpiring(long ownerId) {
+        Instant now = Instant.now();
+        return orders.findExpiring(ownerId, now, now.plus(EXPIRY_NOTICE)).stream().map(this::statusResponse).toList();
     }
 
     @Transactional(readOnly = true)
@@ -54,12 +65,17 @@ public class ParkingOrderService {
 
     private ParkingOrderStatusResponse statusResponse(ParkingOrderRepository.OrderStatus order) {
         var session = order.getStatus() == ParkingOrder.Status.PAID
-                ? new ParkingOrderStatusResponse.Session(order.getSessionId(), order.getStartsAt(), order.getExpiresAt())
+                ? new ParkingOrderStatusResponse.Session(order.getSessionId(), order.getStartsAt(), order.getExpiresAt(),
+                        ParkingExtensionService.allowedMinutes(order.getStartsAt(), order.getExpiresAt(),
+                                order.getMinDurationMinutes(), order.getMaxDurationMinutes(),
+                                order.getMaxExtensions(), order.getPaidExtensions()),
+                        order.getOpenExtensionOrderId())
                 : null;
         return new ParkingOrderStatusResponse(order.getId(), order.getStatus(), order.getZoneId(),
                 order.getZoneName(), order.getVehicleId(), order.getRegistrationPlate(), order.getDurationMinutes(),
                 order.getEffectiveDurationMinutes(), order.getBillableHours(),
-                order.getTotalPrice(), order.getCurrency(), order.getCreatedAt(), session);
+                order.getTotalPrice(), order.getCurrency(), order.getCreatedAt(),
+                order.getPreviousExpiresAt(), session);
     }
 
     @Transactional

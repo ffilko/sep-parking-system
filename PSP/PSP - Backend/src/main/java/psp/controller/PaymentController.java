@@ -9,6 +9,7 @@ import psp.dto.PaymentInitRequest;
 import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
 import psp.service.PaymentService;
+import psp.service.RefundService;
 import psp.service.CryptoPaymentService;
 import psp.service.BankPaymentStartService;
 import jakarta.validation.constraints.NotBlank;
@@ -22,8 +23,11 @@ public class PaymentController {
 	private final BankPaymentStartService bankPayments;
 
 	private final CryptoPaymentService crypto;
+	private final RefundService refunds;
 
-    public PaymentController(PaymentService service, BankPaymentStartService bankPayments, CryptoPaymentService crypto) {
+    public PaymentController(PaymentService service, BankPaymentStartService bankPayments, CryptoPaymentService crypto,
+                             RefundService refunds) {
+        this.refunds = refunds;
         this.crypto = crypto;
 		this.service = service;
 		this.bankPayments = bankPayments;
@@ -35,6 +39,15 @@ public class PaymentController {
 	                                @Valid @RequestBody PaymentInitRequest req) {
 		return service.init(merchantId, apiKey, req);
 	}
+
+	@PostMapping("/api/payments/refund")
+	public RefundService.Refund refund(@RequestHeader("X-Merchant-Id") String merchantId,
+	                                   @RequestHeader("X-Api-Key") String apiKey,
+	                                   @Valid @RequestBody RefundRequest request) {
+		return refunds.refund(merchantId, apiKey, request.merchantOrderId());
+	}
+
+	public record RefundRequest(@NotBlank String merchantOrderId) {}
 
 	@GetMapping("/api/public/payments/{id}")
 	public PaymentPageResponse page(@PathVariable UUID id) {

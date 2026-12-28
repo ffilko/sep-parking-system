@@ -7,6 +7,8 @@ const statusLabels = {
   PENDING_PAYMENT: 'Čeka potvrdu plaćanja',
   PAID: 'Plaćeno',
   PAYMENT_FAILED: 'Plaćanje nije uspelo',
+  REFUND_PENDING: 'Produženje nije primenjeno, čeka povraćaj novca',
+  REFUNDED: 'Produženje nije primenjeno, novac je vraćen',
 }
 
 const sessionDate = new Intl.DateTimeFormat('sr-Latn-RS', {
@@ -70,11 +72,11 @@ export function ParkingOrders({ numberFormat }) {
         </div>
       ) : (
         <ul className="zone-list order-list" aria-label="Parking nalozi">
-          {result.orders.map(({ id, zoneName, registrationPlate, createdAt, status, session, ...price }) => (
+          {result.orders.map(({ id, zoneName, registrationPlate, createdAt, status, session, previousExpiresAt, ...price }) => (
             <li key={id} className="zone-card order-card">
               <header className="order-card-header">
                 <div>
-                  <h2>Parking nalog #{id}</h2>
+                  <h2>{previousExpiresAt ? 'Produženje' : 'Parking nalog'} #{id}</h2>
                   <p>{zoneName} · {registrationPlate}</p>
                 </div>
                 <p className="order-status"><strong>{statusLabels[status] ?? status}</strong></p>
@@ -118,6 +120,106 @@ async function requestPaymentUrl(orderId, authorization) {
     headers: authorization,
   })
   return response
+}
+
+function ExtendSession({ session, zoneId, numberFormat, onChanged }) {
+  const { token, onUnauthorized } = useOutletContext()
+  const navigate = useNavigate()
+  const [now, setNow] = useState(Date.now)
+  const [preview, setPreview] = useState(null)
+  const [operation, setOperation] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  if (Date.parse(session.expiresAt) <= now) return <p className="notice price-feedback">Parking sesija je istekla.</p>
+  if (session.openExtensionOrderId != null) {
+    return (
+      <p className="notice price-feedback">
+        Produženje čeka plaćanje. <Link to={`/parking-nalozi/${session.openExtensionOrderId}`}>Otvori nalog za produženje</Link>
+      </p>
+    )
+  }
+  if (session.extensionMinutes.length === 0) {
+    return <p className="notice price-feedback">Ovu sesiju nije moguće dodatno produžiti.</p>
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    if (operation) return
+    const page = event.currentTarget.closest('main')
+    const durationMinutes = Number(new FormData(event.currentTarget).get('durationMinutes'))
+    const previewOnly = event.nativeEvent.submitter?.value !== 'extend'
+    const authorization = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+
+    setPreview(null)
+    setError('')
+    setOperation(previewOnly ? 'Obračun cene je u toku…' : 'Priprema produženja…')
+    try {
+      const response = previewOnly
+        ? await fetchParkingPrice(zoneId, durationMinutes)
+        : await fetch(`/api/parking-sessions/${session.id}/extensions`, {
+          method: 'POST',
+          headers: { ...authorization, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ durationMinutes }),
+        })
+      if (!page.isConnected) return
+      if (response.status === 401) {
+        onUnauthorized()
+      } else if (response.status === 400 || response.status === 409) {
+        setError('Produženje više nije moguće pod ovim uslovima. Podaci o sesiji su osveženi.')
+        onChanged()
+      } else if (!response.ok) {
+        throw new Error('Zahtev nije uspeo')
+      } else {
+        const result = await response.json()
+        if (!page.isConnected) return
+        if (previewOnly) {
+          setPreview(result)
+          return
+        }
+        setOperation('Preusmeravanje na plaćanje…')
+        const payment = await requestPaymentUrl(result.id, authorization)
+        if (!page.isConnected) return
+        if (payment.status === 401) {
+          onUnauthorized()
+        } else if (payment.ok) {
+          window.location.assign((await payment.json()).paymentUrl)
+        } else {
+          navigate(`/parking-nalozi/${result.id}`)
+        }
+      }
+    } catch {
+      if (page.isConnected) setError('Produženje trenutno nije dostupno. Pokušajte ponovo.')
+    } finally {
+      if (page.isConnected) setOperation(null)
+    }
+  }
+
+  return (
+    <form className="account-form price-feedback" onSubmit={submit} onChange={() => setPreview(null)}>
+      <label>
+        Produži parking za
+        <select name="durationMinutes" disabled={Boolean(operation)}>
+          {session.extensionMinutes.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+        </select>
+      </label>
+      <div className="order-actions">
+        <button type="submit" value="preview" className="button-secondary" disabled={Boolean(operation)}>Izračunaj cenu</button>
+        <button type="submit" value="extend" disabled={Boolean(operation)}>Produži i plati</button>
+      </div>
+      {preview && (
+        <dl className="zone-duration price-result" aria-label="Cena produženja">
+          <PriceDetails price={preview} numberFormat={numberFormat} />
+        </dl>
+      )}
+      {operation && <p role="status">{operation}</p>}
+      {error && <p className="notice notice-error" role="alert">{error}</p>}
+    </form>
+  )
 }
 
 export default function ParkingOrder({ zones, numberFormat }) {
@@ -363,7 +465,7 @@ function OrderDetails({ orderId, numberFormat }) {
           if (!controller.signal.aborted) {
             setOrder(result)
             setError('')
-            if (result.status === 'PENDING_PAYMENT') refresh()
+            if (['PENDING_PAYMENT', 'REFUND_PENDING'].includes(result.status)) refresh()
           }
         }
       } catch {
@@ -391,7 +493,7 @@ function OrderDetails({ orderId, numberFormat }) {
 
   return (
     <main className="parking-page">
-      <header className="page-heading"><h1>{order ? `Parking nalog #${order.id}` : 'Parking nalog'}</h1></header>
+      <header className="page-heading"><h1>{order ? `${order.previousExpiresAt ? 'Produženje' : 'Parking nalog'} #${order.id}` : 'Parking nalog'}</h1></header>
       {loading && <p className="notice" role="status">Provera statusa naloga…</p>}
       {error && <p className="notice notice-error" role="alert">{error}</p>}
       {(order || !loading) && (
@@ -409,11 +511,17 @@ function OrderDetails({ orderId, numberFormat }) {
               </dl>
 
               {order.status === 'PAID' && order.session?.id != null && (
-                <dl className="zone-duration price-result" aria-label="Parking sesija">
-                  <div><dt>ID sesije</dt><dd>{order.session.id}</dd></div>
-                  <div><dt>Početak sesije</dt><dd>{sessionDate.format(new Date(order.session.startsAt))}</dd></div>
-                  <div><dt>Ističe</dt><dd>{sessionDate.format(new Date(order.session.expiresAt))}</dd></div>
-                </dl>
+                <>
+                  <dl className="zone-duration price-result" aria-label="Parking sesija">
+                    <div><dt>ID sesije</dt><dd>{order.session.id}</dd></div>
+                    <div><dt>Početak sesije</dt><dd>{sessionDate.format(new Date(order.session.startsAt))}</dd></div>
+                    {order.previousExpiresAt && (
+                      <div><dt>Prethodni istek</dt><dd>{sessionDate.format(new Date(order.previousExpiresAt))}</dd></div>
+                    )}
+                    <div><dt>Ističe</dt><dd>{sessionDate.format(new Date(order.session.expiresAt))}</dd></div>
+                  </dl>
+                  <ExtendSession session={order.session} zoneId={order.zoneId} numberFormat={numberFormat} onChanged={checkStatus} />
+                </>
               )}
             </>
           )}
@@ -426,6 +534,7 @@ function OrderDetails({ orderId, numberFormat }) {
                 onClick={async () => {
                   const res = await requestPaymentUrl(order.id, { Authorization: `Bearer ${token}`, Accept: 'application/json' })
                   if (res.ok) window.location.assign((await res.json()).paymentUrl)
+                  else if (res.status === 409) setError('Ovaj nalog više ne može da se plati.')
                   else setError('Servis za plaćanje trenutno nije dostupan. Pokušajte ponovo.')
                 }}
               >

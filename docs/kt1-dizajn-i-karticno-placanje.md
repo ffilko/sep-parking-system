@@ -74,7 +74,7 @@ Po specifikaciji računi kupaca i prodavca su u istoj banci, pa jedan servis ima
 
 ## 2. Dijagrami sekvenci
 
-Odeljci 2.1–2.4 prikazuju postojeće tokove, uz naznačene dopune pravila parkiranja. Odeljci 2.5–2.10 razrađuju PayPal, kriptovalutu, produženje, refundaciju, obaveštenja, oporavak i skaliranje. Za operacije koje još nemaju implementiran API koriste se nazivi radnji.
+Odeljci 2.1–2.4, 2.7 i 2.8 prikazuju postojeće tokove, uz naznačene dopune pravila parkiranja. Ostali odeljci do 2.10 razrađuju PayPal, kriptovalutu, oporavak i skaliranje. Za operacije koje još nemaju implementiran API koriste se nazivi radnji.
 
 ### 2.1 Plaćanje karticom
 
@@ -192,7 +192,7 @@ sequenceDiagram
     P-->>F: Sesije korisnika i podaci o plaćanju
 ```
 
-Kod proverava minimalno i maksimalno trajanje. Dodatna pravila iz specifikacije, kao što su satnica naplate, vremenske tarife i ograničenja produženja, primenjuju se pri obračunu i ponovo pre kreiranja naloga. Ako se cena promenila između prikaza i potvrde, kupac dobija novi obračun na potvrdu pre inicijalizacije. Nakon kreiranja naloga cena i valuta su fiksirane.
+Kod proverava minimalno i maksimalno trajanje i broj produženja. Dodatna pravila iz specifikacije, kao što su satnica naplate i vremenske tarife, primenjuju se pri obračunu i ponovo pre kreiranja naloga. Ako se cena promenila između prikaza i potvrde, kupac dobija novi obračun na potvrdu pre inicijalizacije. Nakon kreiranja naloga cena i valuta su fiksirane.
 
 ### 2.3 PSP portal, pristup i metode plaćanja
 
@@ -367,68 +367,87 @@ Uplata primljena u roku može sačekati potreban broj potvrda i posle roka. Deli
 
 ### 2.7 Produženje, istek i refundacija
 
-Dizajn tretira produženje kao novi nalog povezan sa postojećom sesijom i čuva prvobitno vreme isteka uz zahtev. Dozvoljen je jedan otvoren zahtev po sesiji. Ograničenje se proverava pod zaključavanjem sesije, uz jedinstveno ograničenje za otvorene zahteve. Ponovljen isti zahtev vraća postojeći nalog.
+Produženje je novi nalog povezan sa postojećom sesijom (`extended_session_id`), koji čuva i prvobitno vreme isteka. Po sesiji postoji najviše jedan nalog za produženje koji čeka plaćanje. To obezbeđuje zaključavanje reda sesije: drugi paralelni zahtev čeka, pa vidi nalog koji je prvi napravio. Isti zahtev vraća isti nalog, a drugo trajanje se odbija.
 
 ```mermaid
 sequenceDiagram
     actor K as Kupac
     participant P as Parking backend
     participant S as PSP
-    participant I as Izvorni servis plaćanja
+    participant B as Banka
 
-    K->>P: Zatraži produženje aktivne sesije
-    P->>P: Zaključaj sesiju, proveri pravila i obračunaj dodatnu cenu
-    alt Sesija nije aktivna ili drugi zahtev je otvoren
-        P-->>K: Odbij zahtev ili vrati isti otvoreni nalog
+    K->>P: POST /api/parking-sessions/{id}/extensions
+    P->>P: Zaključaj sesiju, proveri pravila zone i obračunaj cenu
+    alt Sesija je istekla, pravila ne dozvoljavaju ili čeka drugo trajanje
+        P-->>K: 400 ili 409
     else Produženje je dozvoljeno
         P->>P: Sačuvaj nalog i prethodni rok
+        P-->>K: Nalog za produženje
+        K->>P: POST /api/parking-orders/{id}/payment
         P->>S: Inicijalizuj novu transakciju
         K->>S: Plati izabranom metodom
-        S->>I: Obradi uplatu
-        I-->>S: Konačan status i vreme odluke
-        S->>P: Dostavi ishod sa referencom naloga
-        P->>P: Zaključaj nalog i sesiju, proveri prethodnu obradu
-        alt Uspeh pre starog roka i uslovi za primenu važe
-            P->>P: Produži od starog roka i ažuriraj obaveštenje
-        else Uspeh ali nalog više ne može da se primeni
-            P->>P: Sačuvaj zahtev za refundaciju
-            P->>S: Refundacija vezana za originalnu transakciju
-            S->>I: Vrati sredstva ili oslobodi rezervaciju istim metodom
-            I-->>S: Status refundacije
-            S-->>P: Konačan status refundacije
+        S->>B: Obradi uplatu
+        B-->>S: Konačan status i vreme odluke
+        S->>P: Callback sa referencom naloga i decidedAt
+        P->>P: Zaključaj nalog, pa sesiju
+        alt Plaćeno pre starog roka i produženje još ima smisla
+            P->>P: Nalog PAID, novi rok = stari rok + trajanje
+        else Plaćeno, ali se ne može primeniti
+            P->>P: Nalog REFUND_PENDING, rok sesije ostaje isti
+            P-->>S: 200
+            loop Dok PSP ne potvrdi povraćaj
+                P->>S: POST /api/payments/refund
+                S->>B: POST /api/acquirer/payments/{id}/refund
+                B->>B: Vrati novac samo ako već nije vraćen
+                B-->>S: Vreme povraćaja
+                S-->>P: Vreme povraćaja
+            end
+            P->>P: Nalog REFUNDED
         else Neuspeh, otkaz ili istek bez naplate
-            P->>P: Zatvori zahtev i zadrži postojeći rok
+            P->>P: Nalog PAYMENT_FAILED, rok sesije ostaje isti
         end
     end
 ```
 
-Merodavno je vreme potvrde kod servisa plaćanja, koje parking dobija iz autentifikovanog PSP statusa. Ako potvrda stigne kasno, produženje se ipak primenjuje kada je odluka doneta pre starog roka, novi rok je još u budućnosti i nema konflikta sa kasnijom sesijom. Interval se računa od starog roka; vreme između roka i obrade kupcu se ne dodaje. Ako je odluka doneta na stari rok ili kasnije, ili usluga više ne može da se izvrši, parking vraća novac istim metodom. Isto pravilo o povraćaju važi kada potvrđeno prvo plaćanje ne može trajno da aktivira sesiju.
+Merodavno je vreme odluke kod servisa plaćanja (`decidedAt`), a ne vreme kad je potvrda stigla. Zakasnela potvrda se primenjuje kada je plaćeno pre starog roka, novi rok je još u budućnosti i vozilo nema kasniju sesiju. Rok se računa od starog roka. U svim ostalim slučajevima parking vraća novac istim metodom.
 
-Privremeni pad obrade znači ponavljanje potvrde, uz trajno evidentiran zahtev. Refundacija nastaje tek kad je utvrđeno da usluga ne može da se izvrši. Parking pod istim zaključavanjem bira primenu ili refundaciju. PSP vodi refundaciju odvojeno od statusa originalne naplate i ponavlja isti zahtev sa istim ključem, uz naknadnu proveru ako se odgovor izgubi.
+Stanja parking naloga:
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING_PAYMENT: nalog napravljen
+    PENDING_PAYMENT --> PAID: plaćeno i primenjeno
+    PENDING_PAYMENT --> PAYMENT_FAILED: nije plaćeno
+    PENDING_PAYMENT --> REFUND_PENDING: plaćeno, ali produženje ne može da se primeni
+    REFUND_PENDING --> REFUNDED: PSP potvrdio povraćaj
+```
+
+Svaka promena statusa upisuje se u `parking_order_status_changes`, sa vremenom promene i vremenom odluke.
+
+Povraćaj je uvek u punom iznosu i sme da se ponavlja. Parking pre svakog poziva upisuje termin sledećeg pokušaja (30 s). PSP pamti povraćaj odvojeno od statusa naplate (`transactions.refunded_at`). Banka menja stanje samo ako je `payment_results.refunded_at` prazan, a na ponovljen zahtev vraća staro vreme. Povraćaj radi za karticu i QR. Za druge metode PSP odgovara sa 422, a nalog ostaje `REFUND_PENDING` dok se metod ne doda u `RefundService`.
+
+Prva kupovina nema povraćaj zbog kašnjenja, jer sesija počinje kad parking primi potvrdu. Zakasnela potvrda pomera početak, pa kupac dobija celo plaćeno vreme.
 
 ### 2.8 Obaveštenja o isteku parkinga
 
 ```mermaid
 sequenceDiagram
+    participant F as Parking frontend
     participant P as Parking backend
-    participant R as Radnik za obaveštenja
-    participant K as Kupac
 
-    P->>P: Pri aktivaciji zakaži obaveštenje pet minuta pre roka
-    opt Uspešno produženje
-        P->>P: U istoj transakciji zameni rok obaveštenja
-    end
-    R->>P: Preuzmi dospelo obaveštenje
-    P->>P: Proveri da rok odgovara aktivnoj verziji sesije
-    alt Sesija i termin i dalje važe
-        R-->>K: Vozilo, zona, rok i opcija produženja ako je dozvoljena
-        R->>P: Evidentiraj isporuku
-    else Sesija je istekla ili se rok promenio
-        P-->>R: Preskoči zastarelo obaveštenje
+    loop Na svakih 15 s dok je kupac prijavljen
+        F->>P: GET /api/parking-orders/expiring
+        P->>P: Nađi sesije kupca koje ističu za najviše 5 minuta
+        P-->>F: Vozilo, zona, rok i dozvoljena produženja
+        alt Ima takvih sesija
+            F->>F: Prikaži poruku i link ako je produženje dozvoljeno
+        else Nema ih ili je sesija produžena
+            F->>F: Ukloni poruku
+        end
     end
 ```
 
-Ako sesija pri aktivaciji traje manje od pet minuta, termin je odmah po aktivaciji. Radnik koristi identitet sesije i rok kao ključ obaveštenja da ponovno preuzimanje ne proizvede duplu poruku. Korisnički izbor drugog intervala može se primeniti istim pravilom zakazivanja.
+Termin obaveštenja se ne čuva, nego se uvek računa iz trenutnog roka sesije. Zato ga produženje samo pomera, a zastarela ili dupla poruka ne može da nastane. Poruka se vidi dok je aplikacija otvorena. Za imejl ili push bio bi potreban radnik koji šalje poruke i pamti šta je poslao, sa sesijom i rokom kao ključem.
 
 ### 2.9 Oporavak i usklađivanje statusa
 
@@ -496,6 +515,8 @@ sequenceDiagram
     T->>B: Proveri ishode i rezervacije
 ```
 
+Izmereni rezultati i tabela uskih grla su u dokumentu [Testiranje performansi](testiranje-performansi.md).
+
 ## 3. Alternativni tokovi
 
 | Situacija | Ko je obrađuje | Ishod |
@@ -510,7 +531,10 @@ sequenceDiagram
 | PSP ne primi javljanje banke | `BankPaymentReconciliation` | PSP sam preuzme ishod pri sledećoj proveri |
 | Javljanje bez ključa ili sa podacima koji se ne slažu | `BankNotificationController`, `BankPaymentReconciliation` | odbijeno (401 ili 409), transakcija se ne menja |
 | Parking ne potvrdi callback | `BankPaymentReconciliation` | novi pokušaj posle 30 s |
-| Isti callback stigne dva puta | `PaymentCallbackService` | isti odgovor, ne pravi se druga sesija |
+| Isti callback stigne dva puta | `PaymentCallbackService` | isti odgovor, ne pravi se druga sesija i ne produžava se dvaput |
+| Dva paralelna zahteva za produženje iste sesije | `ParkingExtensionService` (zaključana sesija) | oba dobijaju isti nalog |
+| Sesija istekne tokom plaćanja produženja | `PaymentCallbackService.canStillExtend` | odlučuje vreme plaćanja: produženje ili povraćaj |
+| Odgovor na zahtev za povraćaj se izgubi | `ParkingRefunds`, `RefundService`, `PaymentRefunds` | zahtev se ponavlja, novac se vraća jednom |
 
 Stanja transakcije u PSP-u:
 
@@ -537,6 +561,8 @@ erDiagram
     parking_zones ||--o{ parking_orders : "za zonu"
     vehicles ||--o{ parking_orders : "za vozilo"
     parking_orders ||--o| parking_sessions : "aktivira kad je placen"
+    parking_sessions |o--o{ parking_orders : "produzenja sesije"
+    parking_orders ||--o{ parking_order_status_changes : "istorija statusa"
 
     parking_users {
         bigint id PK
@@ -556,6 +582,7 @@ erDiagram
         varchar currency
         int min_duration_minutes
         int max_duration_minutes
+        int max_extensions "0 = zabranjeno"
     }
     parking_orders {
         bigint id PK
@@ -569,9 +596,19 @@ erDiagram
         numeric hourly_rate
         numeric total_price
         varchar currency
-        varchar status "PENDING_PAYMENT, PAID, PAYMENT_FAILED"
+        varchar status "PENDING_PAYMENT, PAID, PAYMENT_FAILED, REFUND_PENDING, REFUNDED"
         varchar psp_transaction_id
         timestamptz created_at
+        bigint extended_session_id FK "samo za produzenje"
+        timestamptz previous_expires_at "rok pre produzenja"
+        timestamptz refund_after "sledeci pokusaj povracaja"
+    }
+    parking_order_status_changes {
+        bigint order_id PK, FK
+        int position PK
+        varchar status
+        timestamptz changed_at
+        timestamptz decided_at "vreme placanja ili povracaja"
     }
     parking_sessions {
         bigint id PK
@@ -667,6 +704,8 @@ erDiagram
         timestamptz bank_poll_after
         timestamptz callback_after
         timestamptz callback_delivered_at
+        timestamptz crypto_mined_at "vreme bloka"
+        timestamptz refunded_at "prazan dok novac nije vracen"
         bigint version
     }
     provider_payments {
@@ -760,6 +799,7 @@ erDiagram
         varchar result "SUCCESS, FAILED"
         timestamptz decided_at "ACQUIRER_TIMESTAMP"
         numeric amount_rsd
+        timestamptz refunded_at "prazan dok novac nije vracen"
     }
     mobile_bank_sessions {
         char token_hash PK
@@ -773,13 +813,13 @@ erDiagram
     }
     merchant_account_balances {
         varchar account_number PK
-        numeric received_rsd "ukupan evidentirani priliv"
+        numeric received_rsd "priliv umanjen za povracaje"
     }
 ```
 
 U `acquirer_payments` jedinstveni su kombinacija `merchant_id`, `stan`, `psp_timestamp` i popunjene vrednosti `qr_content`.
 
-Uspešno bankarsko plaćanje u istoj transakciji baze umanjuje `bank_accounts.available_rsd` kupca, povećava `merchant_account_balances.received_rsd` za broj iz `acquirer_payments.recipient_account` i upisuje jedan red u `payment_results`. Priliv se vezuje po broju računa. Stari zahtevi nastali pre migracije V9 mogu imati prazan `recipient_account`.
+Uspešno bankarsko plaćanje u istoj transakciji baze umanjuje `bank_accounts.available_rsd` kupca, povećava `merchant_account_balances.received_rsd` za broj iz `acquirer_payments.recipient_account` i upisuje jedan red u `payment_results`. Povraćaj u jednoj transakciji radi obrnuto i popunjava `payment_results.refunded_at`. Priliv se vezuje po broju računa. Stari zahtevi nastali pre migracije V9 mogu imati prazan `recipient_account`.
 
 Između `acquirer_payments.recipient_account` i `merchant_account_balances.account_number` postoji logička veza po broju računa. Baza tu nema strani ključ. Red za račun primaoca nastaje pri prvoj uspešnoj uplati, pa zahtev može postojati i pre prvog priliva. `qr_reference_counters` je pomoćna tabela koja čuva poslednji redni broj po terminalu i datumu. Banka taj broj koristi pri formiranju reference u QR sadržaju, bez stranog ključa prema pojedinačnom zahtevu.
 

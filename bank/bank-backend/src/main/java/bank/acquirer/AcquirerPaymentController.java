@@ -23,10 +23,13 @@ class AcquirerPaymentController {
 
     private final AcquirerPaymentService service;
     private final AcquirerProperties properties;
+    private final PaymentRefunds refunds;
 
-    AcquirerPaymentController(AcquirerPaymentService service, AcquirerProperties properties) {
+    AcquirerPaymentController(AcquirerPaymentService service, AcquirerProperties properties,
+                              PaymentRefunds refunds) {
         this.service = service;
         this.properties = properties;
+        this.refunds = refunds;
     }
 
     @PostMapping
@@ -41,6 +44,13 @@ class AcquirerPaymentController {
                                             @PathVariable UUID id) {
         authenticate(key);
         return response(service.get(id));
+    }
+
+    @PostMapping("/{id}/refund")
+    PaymentRefunds.Refund refund(@RequestHeader(value = "X-Acquirer-Api-Key", required = false) String key,
+                                 @PathVariable UUID id) {
+        authenticate(key);
+        return refunds.refund(id);
     }
 
     private void authenticate(String key) {

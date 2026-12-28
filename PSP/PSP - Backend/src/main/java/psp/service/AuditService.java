@@ -35,7 +35,9 @@ public class AuditService {
 				.getContent();
 	}
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	// Joins the caller's transaction: a second connection per request can exhaust the pool and block everyone.
+	// A caller that logs a refusal keeps the entry with noRollbackFor.
+	@Transactional
 	public void log(String actor, String action, String target, boolean success, String details) {
 		write(actor, action, target, success, details);
 	}
@@ -47,7 +49,7 @@ public class AuditService {
 				outcome == TransactionStatus.SUCCESS, payment.getPaymentMethod().getCode() + " · " + outcome.name());
 	}
 
-	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@Transactional
 	public void logByCurrentUser(String action, String target, String details) {
 		var auth = SecurityContextHolder.getContext().getAuthentication();
 		write(auth != null ? auth.getName() : "anonymous", action, target, true, details);

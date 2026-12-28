@@ -2,6 +2,7 @@ package rs.ac.uns.ftn.sep.parking.order;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 public record ParkingOrderStatusResponse(
         Long id,
@@ -16,8 +17,10 @@ public record ParkingOrderStatusResponse(
         BigDecimal totalPrice,
         String currency,
         Instant createdAt,
+        Instant previousExpiresAt,
         Session session
 ) {
-    public record Session(Long id, Instant startsAt, Instant expiresAt) {
+    public record Session(Long id, Instant startsAt, Instant expiresAt,
+                          List<Integer> extensionMinutes, Long openExtensionOrderId) {
     }
 }

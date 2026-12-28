@@ -138,6 +138,28 @@ public class AcquirerClient {
                 .header("X-Acquirer-Api-Key", apiKey).retrieve().body(PaymentResponse.class);
     }
 
+    /** Safe to repeat: the bank returns the money once and answers with the same time. */
+    public Instant refund(UUID paymentId) {
+        if (client == null) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Bank is not configured");
+        }
+        RefundResponse response;
+        try {
+            response = client.post().uri("/api/acquirer/payments/{id}/refund", paymentId)
+                    .header("X-Acquirer-Api-Key", apiKey).retrieve().body(RefundResponse.class);
+        } catch (RestClientResponseException exception) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Bank rejected the refund");
+        } catch (RestClientException exception) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Could not confirm the refund. Try again.");
+        }
+        if (response == null || !paymentId.equals(response.paymentId()) || response.refundedAt() == null) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Invalid bank refund response");
+        }
+        return response.refundedAt();
+    }
+
+    private record RefundResponse(UUID paymentId, Instant refundedAt) {}
+
     public record PaymentRequest(UUID pspTransactionId, String merchantId, String stan, Instant pspTimestamp,
                                  BigDecimal amount, String currency, Instant expiresAt, String method, String recipientAccount) {}
 

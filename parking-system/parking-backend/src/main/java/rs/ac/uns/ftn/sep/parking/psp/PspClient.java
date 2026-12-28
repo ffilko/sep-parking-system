@@ -36,6 +36,10 @@ public class PspClient {
 
 	public record InitResponse(UUID transactionId, String paymentUrl, Instant expiresAt) {}
 
+	private record RefundRequest(String merchantOrderId) {}
+
+	private record RefundResponse(UUID transactionId, Instant refundedAt) {}
+
 	private final RestClient client;
 	private final String merchantId;
 	private final String apiKey;
@@ -65,6 +69,22 @@ public class PspClient {
 		factory.setReadTimeout(Duration.ofSeconds(5));
 
 		this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+	}
+
+	/** Safe to repeat: the PSP refunds one transaction once and answers with the same time. */
+	public Instant refund(String merchantOrderId) {
+		RefundResponse response = client.post()
+				.uri("/api/payments/refund")
+				.header("X-Merchant-Id", merchantId)
+				.header("X-Api-Key", apiKey)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(new RefundRequest(merchantOrderId))
+				.retrieve()
+				.body(RefundResponse.class);
+		if (response == null || response.refundedAt() == null) {
+			throw new IllegalStateException("PSP did not confirm the refund");
+		}
+		return response.refundedAt();
 	}
 
 	public InitResponse initTransaction(String merchantOrderId, BigDecimal amount, String currency) {

@@ -24,6 +24,7 @@ class CryptoPaymentServiceTest {
     private final UUID reference = UUID.randomUUID();
     private final String key = "x".repeat(32);
     private final String hash = "0x" + "f".repeat(64);
+    private final Instant minedAt = Instant.now();
     private final AuditService audit = mock(AuditService.class);
     private Transaction payment;
     private CryptoPaymentService service;
@@ -50,7 +51,7 @@ class CryptoPaymentServiceTest {
 
     private CryptoPaymentService.Proof proof(int confirmations) {
         return new CryptoPaymentService.Proof(id, reference, "SUCCESS", hash, wallet, "100",
-                confirmations, 11155111, Instant.now());
+                confirmations, 11155111, minedAt);
     }
 
     private CryptoPaymentService.Result result(String status, String txHash) {
@@ -76,6 +77,7 @@ class CryptoPaymentServiceTest {
         assertEquals(TransactionStatus.SUCCESS, payment.getStatus());
         assertNotNull(payment.getCallbackAfter());
         assertEquals(hash, payment.getCryptoHash());
+        assertEquals(minedAt, payment.getDecidedAt());
         verify(audit).logPaymentFinalized(payment);
         assertThrows(ApiException.class, () -> deliver(key, result("EXPIRED", null)));
     }

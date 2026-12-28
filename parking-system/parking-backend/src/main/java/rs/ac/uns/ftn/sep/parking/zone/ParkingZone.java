@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
 
@@ -32,6 +33,11 @@ public class ParkingZone {
     @Column(name = "max_duration_minutes", nullable = false)
     private int maxDurationMinutes;
 
+    // 0 means that the zone does not allow extensions.
+    @ColumnDefault("2")
+    @Column(name = "max_extensions", nullable = false)
+    private int maxExtensions;
+
     protected ParkingZone() {
     }
 
@@ -57,5 +63,9 @@ public class ParkingZone {
 
     public int getMaxDurationMinutes() {
         return maxDurationMinutes;
+    }
+
+    public int getMaxExtensions() {
+        return maxExtensions;
     }
 }
