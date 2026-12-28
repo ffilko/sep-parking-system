@@ -261,6 +261,31 @@ class ParkingExtensionDatabaseTest {
         assertEquals(ParkingOrder.Status.REFUNDED, orders.getStatus(ownerId, orderId).status());
     }
 
+    @Test
+    void warnsInTheLastFiveMinutesAndAnExtensionMovesTheWarning() {
+        var session = activeSession(180, 2);
+        assertEquals(List.of(), orders.listExpiring(ownerId));
+
+        expiresIn(session.id(), 4);
+        var warning = orders.listExpiring(ownerId);
+        assertEquals(List.of(session.id()), warning.stream().map(order -> order.session().id()).toList());
+        assertEquals(List.of(60, 120), warning.getFirst().session().extensionMinutes());
+        assertEquals(List.of(), orders.listExpiring(-1), "Only the owner is warned");
+
+        pay(extensions.request(ownerId, session.id(), 60), "tx-warning", PaymentStatus.SUCCESS);
+        assertEquals(List.of(), orders.listExpiring(ownerId));
+
+        expiresIn(session.id(), 4);
+        assertEquals(1, orders.listExpiring(ownerId).size(), "The extension order must not repeat the warning");
+        expiresIn(session.id(), -1);
+        assertEquals(List.of(), orders.listExpiring(ownerId));
+    }
+
+    private void expiresIn(Long sessionId, int minutes) {
+        jdbc.sql("UPDATE parking_sessions SET expires_at = now() + make_interval(mins => ?) WHERE id = ?")
+                .params(minutes, sessionId).update();
+    }
+
     private record Extension(ParkingOrderStatusResponse order, Long sessionId) {}
 
     private Extension extensionOfASessionExpiredMinutesAgo(int minutes) {

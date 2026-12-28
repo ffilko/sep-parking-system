@@ -11,11 +11,15 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceResponse;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingPriceService;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 import rs.ac.uns.ftn.sep.parking.zone.ParkingZoneRepository;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class ParkingOrderService {
+
+    private static final Duration EXPIRY_NOTICE = Duration.ofMinutes(5);
 
     private final ParkingOrderRepository orders;
     private final ParkingUserRepository users;
@@ -33,6 +37,13 @@ public class ParkingOrderService {
     @Transactional(readOnly = true)
     public List<ParkingOrderStatusResponse> list(long ownerId) {
         return orders.findStatusesByOwner(ownerId).stream().map(this::statusResponse).toList();
+    }
+
+    /** Sessions to warn about. Read from the current expiry, so an extension also moves the notice. */
+    @Transactional(readOnly = true)
+    public List<ParkingOrderStatusResponse> listExpiring(long ownerId) {
+        Instant now = Instant.now();
+        return orders.findExpiring(ownerId, now, now.plus(EXPIRY_NOTICE)).stream().map(this::statusResponse).toList();
     }
 
     @Transactional(readOnly = true)

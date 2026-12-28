@@ -38,6 +38,13 @@ public interface ParkingOrderRepository extends JpaRepository<ParkingOrder, Long
     @Query(STATUS_QUERY + "where o.owner.id = :ownerId order by o.createdAt desc, o.id desc")
     List<OrderStatus> findStatusesByOwner(@Param("ownerId") long ownerId);
 
+    @Query(STATUS_QUERY + """
+            where o.owner.id = :ownerId and s.order = o and s.expiresAt > :now and s.expiresAt <= :until
+            order by s.expiresAt, s.id
+            """)
+    List<OrderStatus> findExpiring(@Param("ownerId") long ownerId, @Param("now") Instant now,
+                                   @Param("until") Instant until);
+
     @Query(STATUS_QUERY + "where o.id = :orderId and o.owner.id = :ownerId")
     Optional<OrderStatus> findStatusByIdAndOwner(@Param("orderId") Long orderId, @Param("ownerId") long ownerId);
 

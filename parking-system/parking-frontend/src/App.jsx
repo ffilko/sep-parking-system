@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import AuthForm from './AuthForm.jsx'
+import ExpiryNotice from './ExpiryNotice.jsx'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import VehiclesLayout, { Vehicles } from './Vehicles.jsx'
 import ParkingOrder, { ParkingOrderDetails, ParkingOrders } from './ParkingOrder.jsx'
@@ -146,6 +147,8 @@ export default function App() {
           </nav>
         </div>
       </header>
+
+      {token && <ExpiryNotice key={token} token={token} onUnauthorized={expireSession} />}
 
       <Routes>
         <Route path="/" element={<Navigate to="/parking-zone" replace />} />
