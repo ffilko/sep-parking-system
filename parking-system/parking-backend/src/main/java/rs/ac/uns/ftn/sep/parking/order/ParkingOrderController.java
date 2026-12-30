@@ -43,6 +43,14 @@ public class ParkingOrderController {
         return orders.list(jwtService.requireUserId(authorization));
     }
 
+    @GetMapping(PATH + "/expiring")
+    public List<ParkingOrderStatusResponse> listExpiring(
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return orders.listExpiring(jwtService.requireUserId(authorization));
+    }
+
     @GetMapping(PATH + "/{orderId}")
     public ParkingOrderStatusResponse getStatus(
             @PathVariable("orderId") Long orderId,

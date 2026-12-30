@@ -47,7 +47,7 @@ public class ParkingSession {
     @Column(name = "starts_at", nullable = false, updatable = false)
     private Instant startsAt;
 
-    @Column(name = "expires_at", nullable = false, updatable = false)
+    @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
     @Column(name = "paid_amount", nullable = false, updatable = false, precision = 18, scale = 2)
@@ -78,12 +78,29 @@ public class ParkingSession {
         return id;
     }
 
+    ParkingUser getOwner() {
+        return owner;
+    }
+
+    ParkingZone getZone() {
+        return zone;
+    }
+
+    Vehicle getVehicle() {
+        return vehicle;
+    }
+
     Instant getStartsAt() {
         return startsAt;
     }
 
     Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    // Counts from the old expiry, so the buyer keeps the time that is already paid for.
+    void extend(long minutes) {
+        expiresAt = expiresAt.plus(minutes, ChronoUnit.MINUTES);
     }
 
     BigDecimal getPaidAmount() {

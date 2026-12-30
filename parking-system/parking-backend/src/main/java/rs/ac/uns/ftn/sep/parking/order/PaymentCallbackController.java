@@ -41,7 +41,8 @@ public class PaymentCallbackController {
             @NotNull PaymentStatus status,
             @NotNull @PositiveOrZero BigDecimal paidAmount,
             @NotBlank @Size(min = 3, max = 3) String currency,
-            UUID merchantOrderReference
+            UUID merchantOrderReference,
+            Instant decidedAt
     ) {
     }
 

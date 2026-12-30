@@ -10,6 +10,7 @@ import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
 import psp.service.PaymentMethodHandler;
 import psp.service.PaymentService;
+import psp.service.RefundService;
 import psp.service.CryptoPaymentService;
 import psp.service.BankPaymentStartService;
 import jakarta.validation.constraints.NotBlank;
@@ -25,15 +26,26 @@ public class PaymentController {
 
 	private final PaymentService service;
 	private final BankPaymentStartService bankPayments;
-
 	private final CryptoPaymentService crypto;
+	private final RefundService refunds;
 	private final Map<String, PaymentMethodHandler> handlers;
 
-    public PaymentController(PaymentService service, BankPaymentStartService bankPayments, CryptoPaymentService crypto, List<PaymentMethodHandler> handlers) {
-        this.crypto = crypto;
+	public PaymentController(
+			PaymentService service,
+			BankPaymentStartService bankPayments,
+			CryptoPaymentService crypto,
+			RefundService refunds,
+			List<PaymentMethodHandler> handlers) {
+
 		this.service = service;
 		this.bankPayments = bankPayments;
-	    this.handlers = handlers.stream().collect(Collectors.toMap(PaymentMethodHandler::code, Function.identity()));
+		this.crypto = crypto;
+		this.refunds = refunds;
+		this.handlers = handlers.stream()
+				.collect(Collectors.toMap(
+						PaymentMethodHandler::code,
+						Function.identity()
+				));
 	}
 
 	@PostMapping("/api/payments/init")
@@ -42,6 +54,15 @@ public class PaymentController {
 	                                @Valid @RequestBody PaymentInitRequest req) {
 		return service.init(merchantId, apiKey, req);
 	}
+
+	@PostMapping("/api/payments/refund")
+	public RefundService.Refund refund(@RequestHeader("X-Merchant-Id") String merchantId,
+	                                   @RequestHeader("X-Api-Key") String apiKey,
+	                                   @Valid @RequestBody RefundRequest request) {
+		return refunds.refund(merchantId, apiKey, request.merchantOrderId());
+	}
+
+	public record RefundRequest(@NotBlank String merchantOrderId) {}
 
 	@GetMapping("/api/public/payments/{id}")
 	public PaymentPageResponse page(@PathVariable UUID id) {

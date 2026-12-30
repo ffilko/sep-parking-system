@@ -1,6 +1,9 @@
 package rs.ac.uns.ftn.sep.parking.order;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -10,6 +13,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import rs.ac.uns.ftn.sep.parking.auth.ParkingUser;
 import rs.ac.uns.ftn.sep.parking.vehicle.Vehicle;
@@ -18,6 +22,8 @@ import rs.ac.uns.ftn.sep.parking.zone.ParkingZone;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -27,7 +33,18 @@ public class ParkingOrder {
     public enum Status {
         PENDING_PAYMENT,
         PAID,
-        PAYMENT_FAILED
+        PAYMENT_FAILED,
+        // Paid, but the parking could not be extended any more, so the buyer gets the money back.
+        REFUND_PENDING,
+        REFUNDED
+    }
+
+    /** One entry of the status history; decidedAt is the payment or refund time reported by the PSP. */
+    @Embeddable
+    public record StatusChange(
+            @Enumerated(EnumType.STRING) @Column(nullable = false, length = 32) Status status,
+            @Column(name = "changed_at", nullable = false) Instant changedAt,
+            @Column(name = "decided_at") Instant decidedAt) {
     }
 
     @Id
@@ -77,6 +94,23 @@ public class ParkingOrder {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    // Set only when this order buys more time for an existing session.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "extended_session_id", updatable = false)
+    private ParkingSession extendedSession;
+
+    @Column(name = "previous_expires_at", updatable = false)
+    private Instant previousExpiresAt;
+
+    // When the refund may be requested from the PSP again.
+    @Column(name = "refund_after")
+    private Instant refundAfter;
+
+    @ElementCollection
+    @CollectionTable(name = "parking_order_status_changes", joinColumns = @JoinColumn(name = "order_id"))
+    @OrderColumn(name = "position")
+    private List<StatusChange> statusChanges = new ArrayList<>();
+
     protected ParkingOrder() {
     }
 
@@ -93,6 +127,13 @@ public class ParkingOrder {
         this.currency = price.currency();
         this.status = Status.PENDING_PAYMENT;
         this.createdAt = Instant.now();
+        this.statusChanges.add(new StatusChange(status, createdAt, null));
+    }
+
+    ParkingOrder(ParkingSession session, ParkingPriceResponse price) {
+        this(session.getOwner(), session.getZone(), session.getVehicle(), price);
+        this.extendedSession = session;
+        this.previousExpiresAt = session.getExpiresAt();
     }
 
     Long getId() {
@@ -131,6 +172,10 @@ public class ParkingOrder {
         return vehicle;
     }
 
+    int getDurationMinutes() {
+        return durationMinutes;
+    }
+
     long getEffectiveDurationMinutes() {
         return effectiveDurationMinutes;
     }
@@ -139,8 +184,26 @@ public class ParkingOrder {
         return pspTransactionId;
     }
 
-    void recordPaymentResult(Status result, String transactionId) {
+    ParkingSession getExtendedSession() {
+        return extendedSession;
+    }
+
+    UUID getPaymentReference() {
+        return paymentReference;
+    }
+
+    void scheduleRefund(Instant next) {
+        refundAfter = next;
+    }
+
+    void recordRefund(Instant refundedAt) {
+        status = Status.REFUNDED;
+        statusChanges.add(new StatusChange(status, Instant.now(), refundedAt));
+    }
+
+    void recordPaymentResult(Status result, String transactionId, Instant decidedAt) {
         status = result;
         pspTransactionId = transactionId;
+        statusChanges.add(new StatusChange(result, Instant.now(), decidedAt));
     }
 }

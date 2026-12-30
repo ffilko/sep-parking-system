@@ -47,7 +47,7 @@ public class PaymentService {
 		this.pageTtl = Duration.ofMinutes(ttlMinutes);
 	}
 
-	@Transactional
+	@Transactional(noRollbackFor = ApiException.class)
 	public PaymentInitResponse init(String merchantId, String apiKey, PaymentInitRequest req) {
 		Client client = authenticate(merchantId, apiKey);
 
@@ -106,7 +106,7 @@ public class PaymentService {
 		return new PaymentPageResponse.Method(method.getCode(), method.getName());
 	}
 
-	private Client authenticate(String merchantId, String apiKey) {
+	Client authenticate(String merchantId, String apiKey) {
 		Client client = clients.findByMerchantId(merchantId).orElse(null);
 		boolean ok = client != null && client.isActive()
 				&& credentials.matches(apiKey, client.getApiKeyHash());
