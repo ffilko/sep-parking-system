@@ -8,29 +8,44 @@ import org.springframework.web.bind.annotation.*;
 import psp.dto.PaymentInitRequest;
 import psp.dto.PaymentInitResponse;
 import psp.dto.PaymentPageResponse;
+import psp.service.PaymentMethodHandler;
 import psp.service.PaymentService;
 import psp.service.RefundService;
 import psp.service.CryptoPaymentService;
 import psp.service.BankPaymentStartService;
 import jakarta.validation.constraints.NotBlank;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @RestController
 public class PaymentController {
 
 	private final PaymentService service;
 	private final BankPaymentStartService bankPayments;
-
 	private final CryptoPaymentService crypto;
 	private final RefundService refunds;
+	private final Map<String, PaymentMethodHandler> handlers;
 
-    public PaymentController(PaymentService service, BankPaymentStartService bankPayments, CryptoPaymentService crypto,
-                             RefundService refunds) {
-        this.refunds = refunds;
-        this.crypto = crypto;
+	public PaymentController(
+			PaymentService service,
+			BankPaymentStartService bankPayments,
+			CryptoPaymentService crypto,
+			RefundService refunds,
+			List<PaymentMethodHandler> handlers) {
+
 		this.service = service;
 		this.bankPayments = bankPayments;
+		this.crypto = crypto;
+		this.refunds = refunds;
+		this.handlers = handlers.stream()
+				.collect(Collectors.toMap(
+						PaymentMethodHandler::code,
+						Function.identity()
+				));
 	}
 
 	@PostMapping("/api/payments/init")
@@ -58,7 +73,11 @@ public class PaymentController {
 	public BankPaymentStartService.CheckoutRedirect start(@PathVariable UUID id,
 	                                                     @Valid @RequestBody MethodRequest request) {
 		if ("CRYPTO".equals(request.method())) return crypto.start(id);
-        return bankPayments.start(id, request.method());
+		PaymentMethodHandler handler = handlers.get(request.method());
+		if (handler != null) {
+			return handler.start(id);
+		}
+		return bankPayments.start(id, request.method());
 	}
 
 	@PostMapping("/api/crypto/result")

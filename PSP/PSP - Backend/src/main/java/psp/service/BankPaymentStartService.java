@@ -82,6 +82,10 @@ public class BankPaymentStartService {
                 && (legacy || reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
             return payment;
         }
+        if (payment.getPaymentMethod() != null && "PAYPAL".equals(payment.getPaymentMethod().getCode())
+            && (legacy || reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
+            return payment;
+        }
         if (payment.getBankPaymentId() == null || payment.getPaymentMethod() == null
                 || !BANK_METHODS.contains(payment.getPaymentMethod().getCode())
                 || (!legacy && !reference.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
