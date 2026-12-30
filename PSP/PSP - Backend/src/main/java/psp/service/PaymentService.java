@@ -122,6 +122,6 @@ public class PaymentService {
 	}
 
 	private boolean hasStartedPayment(Transaction tx) {
-		return tx.getStatus() == TransactionStatus.IN_PROGRESS && (tx.getBankStan() != null || tx.getCryptoReference() != null);
+		return tx.getStatus() == TransactionStatus.IN_PROGRESS && tx.getPaymentMethod() != null;
 	}
 }

@@ -38,6 +38,7 @@ public class ClientSelfController {
 	@PostMapping("/payment-methods")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ClientPaymentMethodDto subscribe(Authentication auth, @Valid @RequestBody SubscribeRequest req) {
+		paymentMethodService.validateConfig(req.code(), req.config());
 		return paymentMethodService.subscribe(selfService.clientIdOf(auth.getName()), req);
 	}
 
@@ -49,5 +50,12 @@ public class ClientSelfController {
 	@PutMapping("/me/bank-account")
 	public ClientDto updateBankAccount(Authentication auth, @Valid @RequestBody UpdateBankAccountRequest req) {
 		return selfService.updateBankAccount(auth.getName(), req.bankAccount());
+	}
+
+	@PutMapping("/payment-methods/{code}/config")
+	public ClientPaymentMethodDto updateConfig(Authentication auth, @PathVariable String code,
+	                                           @Valid @RequestBody UpdatePaymentConfigRequest req) {
+		paymentMethodService.validateConfig(code, req.config());
+		return paymentMethodService.updateConfig(selfService.clientIdOf(auth.getName()), code, req.config());
 	}
 }

@@ -95,6 +95,7 @@ services:
       PSP_PARKING_TRUSTSTORE: /tls/truststore.p12
       PSP_PARKING_TRUSTSTORE_PASSWORD: ${SEP_TLS_PASSWORD:-sep-local-dev}
       PSP_PARKING_RETURN_BASE_URL: https://localhost:5173/parking-nalozi
+      PSP_FX_APP_ID: ${BANK_FX_APP_ID:-}
     volumes:
       - <<: *tls-file
         source: ./.docker-tls/psp-backend.p12
